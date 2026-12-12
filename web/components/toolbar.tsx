@@ -1,6 +1,7 @@
 "use client";
 
 import { Combine, Crosshair, Network, Plus, Sparkles, X } from "lucide-react";
+import { Glossary } from "@/components/glossary";
 import { FileMenu } from "@/components/file-menu";
 import { FilterControls } from "@/components/filter-controls";
 import { SourceFileControls } from "@/components/source-file";
@@ -73,6 +74,7 @@ export function Toolbar() {
         >
           <Network size={14} /> Context Map
         </button>
+        {contextMapOpen && <Glossary />}
         {/* Discovery Mode: Big-Picture only (decision-00004). Switching Level off
             Big Picture exits the mode and drops this segment. */}
         {level === "big-picture" && (

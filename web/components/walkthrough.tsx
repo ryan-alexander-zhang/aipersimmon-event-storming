@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { computeNeighborhood } from "@/lib/store/focus";
 import { useESStore, WALK_SCOPE_MAX } from "@/lib/store/store";
+import { ScenarioPicker } from "./scenario-picker";
 import { timelineOrder } from "@/lib/store/timeline";
 
 /** Narrative walkthrough overlay (spec-00005): steps through the Domain Event
@@ -20,7 +21,8 @@ export function Walkthrough() {
   const setWalkScope = useESStore((s) => s.setWalkScope);
   const { fitView } = useReactFlow();
 
-  const order = timelineOrder(nodes);
+  const scenario = useESStore((s) => s.walk.scenario);
+  const order = scenario ?? timelineOrder(nodes);
   const total = order.length;
   const currentId = order[index];
   const label = nodes.find((n) => n.id === currentId)?.data.label ?? "—";
@@ -65,6 +67,7 @@ export function Walkthrough() {
       className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 overflow-hidden rounded-lg border border-zinc-200 bg-white px-3 pb-3 pt-2 shadow-lg"
       data-testid="walkthrough"
     >
+      <ScenarioPicker />
       <button
         type="button"
         aria-label="Previous event"

@@ -130,7 +130,7 @@ export interface ESState {
   healthOpen: boolean;
   /** Narrative walkthrough cursor and its Reading Scope — how many hops around the
    *  Current Step stay visible (us-00029). View-only, never persisted. */
-  walk: { active: boolean; index: number; scope: number };
+  walk: { active: boolean; index: number; scope: number; scenario?: string[] };
   /** Discovery Mode wall (spec-00002); transient, persisted outside the DSL. */
   discovery: DiscoveryState;
   /** Search + filter view state (spec-00006); view-only, never persisted. */
@@ -160,8 +160,8 @@ export interface ESState {
   setIsolateDirection: (direction: IsolateDirection) => void;
   setIsolateDepth: (depth: number) => void;
   toggleHealth: () => void;
-  /** Start the walkthrough at the first Domain Event in timeline order. */
-  startWalkthrough: () => void;
+  /** Walk a temporary sequence of events or the full timeline. */
+  startWalkthrough: (scenario?: string[]) => void;
   /** Move the walkthrough cursor one step (clamped), selecting that event. */
   walkStep: (dir: -1 | 1) => void;
   /** Set the Reading Scope, clamped to 1..WALK_SCOPE_MAX hops (us-00029-FR-4). */
@@ -357,23 +357,23 @@ const initializer: StateCreator<ESState> = (set, get) => ({
   // board with Isolate — two independent pointers into one board is what made a step
   // land on an event the isolated board had hidden (issue-00031). Starting one leaves
   // Isolate; the editor and the panel keep it unavailable until the walk ends.
-  startWalkthrough: () => {
-    const order = timelineOrder(get().nodes);
+  startWalkthrough: (scenario) => {
+    const order = scenario?.length ? scenario : timelineOrder(get().nodes);
     set({
-      walk: { ...get().walk, active: true, index: 0 },
+      walk: { scope: get().walk.scope, active: true, index: 0, ...(scenario?.length && { scenario }) },
       selectedId: order[0] ?? null,
       isolate: { ...get().isolate, active: false, anchor: null },
     });
   },
   walkStep: (dir) => {
-    const order = timelineOrder(get().nodes);
+    const order = get().walk.scenario ?? timelineOrder(get().nodes);
     if (order.length === 0) return;
     const index = Math.min(order.length - 1, Math.max(0, get().walk.index + dir));
     set({ walk: { ...get().walk, index }, selectedId: order[index] });
   },
   setWalkScope: (scope) =>
     set({ walk: { ...get().walk, scope: Math.min(WALK_SCOPE_MAX, Math.max(1, scope)) } }),
-  stopWalkthrough: () => set({ walk: { ...get().walk, active: false } }),
+  stopWalkthrough: () => set({ walk: { active: false, index: get().walk.index, scope: get().walk.scope } }),
 
   enterDiscovery: () => {
     if (get().level !== "big-picture") return;

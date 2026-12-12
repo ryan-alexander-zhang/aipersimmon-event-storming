@@ -468,6 +468,25 @@ describe("store v2 (RT3)", () => {
     expect(get().healthOpen).toBe(false);
   });
 
+  it("replays an explicit scenario with retries, then restores the unmodified timeline", () => {
+    const c = get().addContext("Orders");
+    const first = get().addNode("domainEvent", c);
+    get().addNode("domainEvent", c);
+    const last = get().addNode("domainEvent", c);
+    const before = JSON.stringify(get().nodes);
+    get().startWalkthrough([last, first, last]);
+    expect(get().selectedId).toBe(last);
+    get().walkStep(1);
+    expect(get().selectedId).toBe(first);
+    get().walkStep(1);
+    expect(get().selectedId).toBe(last);
+    get().stopWalkthrough();
+    expect(get().walk.scenario).toBeUndefined();
+    get().startWalkthrough();
+    expect(get().selectedId).toBe(first);
+    expect(JSON.stringify(get().nodes)).toBe(before);
+  });
+
   it("walkthrough steps the timeline read-only: start, step, clamp, stop [us-00014-AC-1.1/2.1/3.1/5.1]", () => {
     const ctx = get().addContext("c");
     const e0 = get().addNode("domainEvent", ctx); // order 0

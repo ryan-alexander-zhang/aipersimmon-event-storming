@@ -2725,3 +2725,96 @@ test("a new Project from an imported folder or file is named after its model [de
     .setInputFiles(path.join(__dirname, "../../examples/cargo-shipping-event-storming.json"));
   await expect(page.getByTitle("Cargo Shipping")).toBeVisible(); // not the file name
 });
+
+test("glossary compares the same word in two contexts and finds avoided words", async ({ page }) => {
+  await openBoard(page);
+  const data = JSON.parse(readFileSync(fixture("context-map.json"), "utf8"));
+  data.contexts[1].language = [{ term: "Order", meaning: "A debit instruction.", avoid: ["ticket"] }];
+  await page.setInputFiles("input[type=file]", {
+    name: "terms.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)),
+  });
+  await expect(nodes(page, "domainEvent")).toHaveCount(1);
+  await page.getByRole("button", { name: "Context Map" }).click();
+  await page.getByRole("button", { name: "Glossary" }).click();
+  const view = page.getByRole("dialog", { name: "Glossary" });
+  await view.getByLabel("Search glossary").fill("order");
+  await expect(view.locator("dt")).toHaveCount(2);
+  await view.getByLabel("Glossary context").selectOption("ord");
+  await expect(view.locator("dt")).toHaveCount(1);
+  await view.getByLabel("Glossary context").selectOption("");
+  await view.getByLabel("Search glossary").fill("ticket");
+  await expect(view.locator("dt")).toHaveCount(1);
+  await expect(view).toContainText("A debit instruction.");
+  await view.getByLabel("Close glossary").click();
+  await expect(view).not.toBeVisible();
+});
+
+test("scenario playback follows chosen events and restores the timeline", async ({ page }) => {
+  await openBoard(page);
+  await addContext(page);
+  for (const label of ["Alpha", "Beta", "Gamma"]) await addLabeledEvent(page, label);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Walk").click();
+  await button("Scenario").click();
+  const picker = page.getByRole("dialog", { name: "Choose scenario events" });
+  for (const name of ["Gamma", "Alpha"]) {
+    await picker.getByLabel("Find event").fill(name);
+    await picker.getByRole("button", { name: new RegExp(name) }).click();
+  }
+  await button("Play scenario").click();
+  await expect(page.getByTestId("walkthrough-label")).toHaveText("Gamma");
+  await expect(page.getByTestId("walkthrough-counter")).toHaveText("1 / 2");
+  await expect.poll(() => stickyStyle(nodes(page, "domainEvent").filter({ hasText: "Gamma" }), "box-shadow")).toContain(STEP_RING);
+  await button("Next event").click();
+  await expect(page.getByTestId("walkthrough-label")).toHaveText("Alpha");
+  await button("Edit scenario").click();
+  await button("Full timeline").click();
+  await expect(page.getByTestId("walkthrough-counter")).toHaveText("1 / 3");
+});
+
+test("load a local case, choose an outcome and compare it after playback", async ({ page }) => {
+  await openBoard(page);
+  const board = JSON.parse(readFileSync(fixture("model.json"), "utf8"));
+  board.nodes.push({ id: "lookup", label: "Price", type: "readModel", context: "ord",
+    properties: { description: "Read the current catalogue." } });
+  await page.setInputFiles("input[type=file]", {
+    name: "board.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(board)),
+  });
+  await expect(nodes(page, "domainEvent")).toHaveCount(2);
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Walk");
+  await click("Scenario");
+  const dialog = page.getByRole("dialog", { name: "Choose scenario events" });
+  const load = (anchor: string) => dialog.getByLabel("Load cases").setInputFiles({
+    name: "cases.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
+      title: "Shopping", anchors: [anchor], cases: [
+        { id: "a", title: "First", given: ["basket"], when: ["order"], then: ["accepted"] },
+        { id: "b", title: "Second", given: ["empty"], when: ["order"], then: ["declined"] },
+      ],
+    })),
+  });
+  await load("wrong");
+  await expect(dialog.getByRole("alert")).toContainText("wrong");
+  await load("lookup");
+  await expect(dialog.getByText("No linked outcome event")).toBeVisible();
+  await expect(dialog).toContainText("Read the current catalogue.");
+  await expect(dialog.getByRole("button", { name: "Play scenario" })).toBeDisabled();
+  await load("rm1");
+  await expect(dialog.getByRole("button", { name: /Order Placed/ })).toBeVisible();
+  await load("c1");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(dialog.getByText("basket")).toBeVisible();
+  await expect(dialog.getByText("accepted")).not.toBeVisible();
+  await dialog.getByLabel("Choose case").selectOption("b");
+  await expect(dialog.getByText("empty")).toBeVisible();
+  await dialog.getByLabel("Choose case").selectOption("a");
+  await expect(dialog.getByRole("button", { name: /Payment Authorized/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: /Order Placed/ }).click();
+  await click("Play scenario");
+  await expect(page.getByTestId("walkthrough-label")).toHaveText("Order Placed");
+  await click("Edit scenario");
+  await dialog.getByText("Compare expected result").click();
+  await expect(dialog.getByText("accepted")).toBeVisible();
+  await click("Full timeline");
+  await expect(page.getByTestId("walkthrough-counter")).toHaveText("1 / 2");
+});

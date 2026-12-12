@@ -317,6 +317,8 @@ function Canvas() {
   const healthOpen = useESStore((s) => s.healthOpen);
   const walkActive = useESStore((s) => s.walk.active);
   const walkIndex = useESStore((s) => s.walk.index);
+  const scenario = useESStore((s) => s.walk.scenario);
+  const walkOrder = useMemo(() => walkActive ? scenario ?? timelineOrder(nodes) : [], [walkActive, scenario, nodes]);
   const scopeHops = useESStore((s) => s.walk.scope);
   const discoveryActive = useESStore((s) => s.discovery.active);
   const contextMapOpen = useESStore((s) => s.contextMapOpen);
@@ -450,10 +452,10 @@ function Canvas() {
   // the plain selection focus it replaces.
   const walkScope = useMemo(() => {
     if (!walkActive) return null;
-    const current = timelineOrder(nodes)[walkIndex] ?? null;
+    const current = walkOrder[walkIndex] ?? null;
     if (!current) return null;
     return computeNeighborhood(current, edges, { depth: scopeHops, direction: "both" });
-  }, [walkActive, walkIndex, scopeHops, nodes, edges]);
+  }, [walkActive, walkIndex, scopeHops, walkOrder, edges]);
 
   // The whole timeline is kept whatever the scope, so the reader never loses the
   // global picture of where the story is (us-00029-FR-1).
@@ -586,9 +588,9 @@ function Canvas() {
   // React work whatever the board size (issue-00019).
   const step = useMemo(() => {
     if (!walkActive) return null;
-    const order = timelineOrder(nodes);
-    return { current: order[walkIndex] ?? null, visited: order.slice(0, walkIndex) };
-  }, [walkActive, walkIndex, nodes]);
+    const current = walkOrder[walkIndex] ?? null;
+    return { current, visited: walkOrder.slice(0, walkIndex).filter((id) => id !== current) };
+  }, [walkActive, walkIndex, walkOrder]);
   const visitedIds = useMemo(
     () => (step ? step.visited.filter((id) => !brightNodeIds?.has(id)) : []),
     [step, brightNodeIds],

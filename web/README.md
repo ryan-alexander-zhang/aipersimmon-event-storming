@@ -20,6 +20,32 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Rehearse a case locally
+
+Open the matching board, choose **Walk → Scenario → Load cases** and select a JSON
+file. Each anchor is a command or read-model ID on that board. For example, the
+following case works with `e2e/fixtures/model.json`.
+
+```json
+{
+  "title": "Ordering",
+  "anchors": ["c1"],
+  "cases": [{
+    "id": "order-1",
+    "title": "Order accepted",
+    "given": ["A full basket"],
+    "when": ["The customer orders"],
+    "then": ["The order appears in the order view"]
+  }]
+}
+```
+
+Use the facts to pick an event. The editor offers possible outcomes and one
+policy step at a time. It does not evaluate the conditions. Use **Show all**
+for a handoff outside the suggested paths. Direct queries can be checked against
+the displayed node without playing events. Choose **Edit scenario** to compare
+the expected result after playback. The selection lasts only for this walkthrough.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
