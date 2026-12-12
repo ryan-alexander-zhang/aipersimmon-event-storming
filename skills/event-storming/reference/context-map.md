@@ -4,6 +4,15 @@ Goal: the strategic view - which bounded contexts exist, which business capabili
 
 Runs any time after phase 1. It never changes the timeline; it only fills `contexts` and `contextRelationships`.
 
+## Test the language at a handoff
+
+Retell the same case on each side. Ask who can change the meaning or refuse the
+next action. State the smallest definition that distinguishes the concept here.
+Keep a contrast only when confusing the two changes a decision. List concrete
+misleading synonyms in `avoid` when they exist. Keep calculations, policies,
+protocols and decision history with their owners. Check each term with someone
+who uses it. A difference in terminology alone is a candidate boundary.
+
 ## Steps
 
 1. **Cut the contexts.** Draw a boundary where several of the signals B1-B6 below agree, and check the cut against the anti-patterns A1-A3. A boundary backed by one weak signal alone is a hotspot, not a context. One team can own several contexts; one context should not be owned by several teams. Tell the user which signals drew each boundary.
@@ -15,7 +24,7 @@ Runs any time after phase 1. It never changes the timeline; it only fills `conte
 
 ## Where a context ends
 
-Draw a boundary where several signals agree (decision-00018).
+Draw a boundary where several signals agree.
 
 | Id | Signal | Boundary here | Not a boundary | Ask |
 | --- | --- | --- | --- | --- |
@@ -78,6 +87,8 @@ Picking between the near ones:
 - Which of these models is a mess we must contain rather than fix? (-> `bigBallOfMud`, downstream `acl`)
 
 ## Gate
+
+- [ ] At a disputed boundary, compare a single owner with the proposed split. Use a handoff where one side can accept while the other still refuses. Name who owes the final outcome and which facts cross the seam.
 
 - [ ] Every boundary is backed by at least two of B1-B6, and no context is A1-A3.
 - [ ] Every context has a one-sentence `purpose`.

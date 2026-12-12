@@ -6,6 +6,15 @@ Adds: `aggregate` (the design output) and `constraint` (the design input). Keep 
 
 Asked for Design straight after Big Picture? Run phase 2 (`reference/process.md`) in this same pass - the grammar is cumulative and both gates still apply; only the ceremony of a separate round is skipped.
 
+## Challenge the boundary
+
+Name the invariant before grouping commands. For a lifecycle, walk the legal
+transitions, then try an out-of-order or repeated decision that would break it.
+For partial success, ask what has committed, what can still be refused and who
+owes compensation. For a cycle, identify the stopping condition or the handoff
+to a person. Revisit Process if the target outcome cannot be explained.
+A size warning starts a question. Split only when the invariants justify it.
+
 ## Steps
 
 Work command by command, behaviour first (G1): gather each command, the events it produces and the constraints that can refuse it before naming any aggregate.
@@ -13,9 +22,9 @@ Work command by command, behaviour first (G1): gather each command, the events i
 1. **What can refuse it?** Every precondition, limit or permission that makes the command fail becomes a `constraint`, wired `command --constrainedBy--> constraint`, with `properties.rule` holding the invariant itself.
 2. **Who owns the decision?** Group the commands by the rules they share (G2), then name the group. Add the `aggregate` that handles it: `command --handledBy--> aggregate`. Then refine the spine: `aggregate --emits--> domainEvent`. Keeping the old `command --produces--> domainEvent` edge alongside is allowed.
    Work done entirely outside the system: `command --handledBy--> externalSystem --emits--> domainEvent` instead. No aggregate.
-3. **Check the size.** An aggregate handling more than 5 commands or emitting more than 5 events is a signal, not a rule (G3). Ask which rule all its commands share. If there is none, it is two aggregates.
+3. **Check the size.** An aggregate handling more than 5 commands or emitting more than 5 events is a signal, not a rule (G3). Ask which rule all its commands share. If none is apparent, test a proposed split against concurrent changes before deciding.
 
-Then raise `meta.level` to `"design"`, validate, run the gate.
+Validate the candidate at Design before asking for confirmation.
 
 ## What an aggregate holds
 
@@ -28,7 +37,11 @@ Then raise `meta.level` to `"design"`, validate, run the gate.
 | G5 | **Eventual consistency between aggregates.** A rule that spans two aggregates is a `policy` that reacts to an event and corrects afterwards, not one transaction. | `Card Declined` -> `Reject on Decline Policy` -> `Reject Order` | `Place Order` constrained by the customer's card balance | How soon must this be true - at once, or soon after? ("soon" -> policy) |
 | G6 | **One context.** An aggregate lives in exactly one context. A rule that needs two contexts sends you back to the Context Map. | `Fare Statement` in Billing only | `Item in stock` on `Place Order` in Ordering, while no context owns stock (the template raises it as a hotspot) | Does this rule need data another context owns? |
 
-An aggregate's invariants are the constraints on the commands it handles. An aggregate none of whose commands has a constraint protects nothing: it is a CRUD container, or its rules are missing. The validator warns `unguarded aggregate` at `design`.
+At `design`, `unguarded aggregate` means no handled command links to a constraint.
+Check for a rule already stated elsewhere. Model its refusal on the relevant command.
+If no rule requires a consistency boundary, reconsider the aggregate. Never invent a
+refusal to silence the warning. Event counts on an aggregate cover its `emits` links.
+Check its commands' `produces` links before concluding that an outcome is missing.
 
 Sources: Vernon, *Effective Aggregate Design* (parts I-III); ddd-crew, *Aggregate Design Canvas*; Brandolini, *Introducing EventStorming*.
 
@@ -65,6 +78,9 @@ Ask for the exact form: which field, which comparison, which limit. Undecided ->
 
 ## Gate
 
+- [ ] Identify the first binding change. Replay a refusal immediately before it and a failure immediately after it. Show which obligations survive, who repairs the rest and how to tell recovery is complete.
+- [ ] For a repeated action, name what changes on each pass and why it can stop. Explain why a duplicate cannot repeat an irreversible effect.
+
 - [ ] Every command has `handledBy` to an aggregate or external system.
 - [ ] Every aggregate emits at least one event, or the `produces` edge from its command still carries the spine.
 - [ ] Every "you cannot X unless Y" rule is a constraint with a `rule`.
@@ -72,4 +88,4 @@ Ask for the exact form: which field, which comparison, which limit. Undecided ->
 - [ ] Every aggregate guards at least one constraint (else the validator warns `unguarded aggregate`), and its commands share a rule (G2).
 - [ ] Every rule spanning two aggregates is a policy (G5); none spans two contexts (G6).
 - [ ] No aggregate over the 5 commands / 5 events threshold unless the user named the rule its commands share.
-- [ ] Validator clean.
+- [ ] No validation errors. Explain remaining warnings with the case that justifies them.

@@ -4,11 +4,22 @@ Goal: the whole story as an ordered chain of domain events, with every unknown p
 
 Allowed types: `domainEvent`, `actor`, `externalSystem`, `hotspot`, `opportunity`. No commands, no policies, no aggregates yet - if the user gives you one, note it and hold it for phase 2.
 
+## Reconstruct what happens today
+
+Pick the last actual occurrence. Who initiated it, who gained or lost something,
+and what evidence would each role recognize? Retell it from the receiving role
+back to the trigger. Mark missing handoffs and disagreements before proposing a fix.
+For a new service, use the current workaround or a hypothetical case labelled as such.
+Keep current and proposed outcomes distinct when converging on the target timeline.
+
 ## Steps
 
-**1. Discover (unordered).** Dump every event you can find. Sources, in order: the user's brief, repo code and docs, then the user. Do not order or connect anything yet. Aim wide, duplicates are fine.
+**1. Discover (unordered).** Start from the participants' accounts. Collect their events
+before filtering. Use records and implementation evidence to challenge the story.
+When accounts differ, ask for the last occurrence and who could verify it.
 
-**2. Grill.** Ask until the story runs end to end. See the question bank below.
+**2. Trace.** Start from the claimed benefit and work back to the trigger.
+Find the first point where the current process can miss that benefit.
 
 **3. Converge (ordered).** Run every sticky through the event tests below (E1-E5). Move each one that fails to the type it really is, and tell the user which test it failed. Then deduplicate, rename to past tense, and sort into one global `order` from 0. Events that happen in parallel share one `order`. Do not apply the tests during step 1: filtering while people are still dumping silences them.
 
@@ -16,11 +27,11 @@ Allowed types: `domainEvent`, `actor`, `externalSystem`, `hotspot`, `opportunity
 
 **5. Draft contexts.** Group events into candidate bounded contexts; write `contexts` and set `nodes[].context`. Subdomains and relationships come later - see `reference/context-map.md`.
 
-**6. Write** with `meta.level: "big-picture"`, validate, show the timeline, run the gate.
+**6. Validate** the timeline at Big Picture for a new model. Preserve a mature model’s level.
 
 ## Is it a domain event?
 
-A sticky stays a `domainEvent` only if it passes all five tests (decision-00018).
+A sticky stays a `domainEvent` only if it passes all five tests.
 
 | Id | Test | Passes | Fails |
 | --- | --- | --- | --- |
@@ -83,6 +94,8 @@ The timeline is carried by `order`, not by edges. Do not invent event-to-event e
 
 ## Gate
 
+- [ ] The affected role can point to the present loss, the proposed change and how they would detect improvement. Distinguish an action taken from a result achieved.
+
 - [ ] Every event passes E1-E5, and every sticky that failed was moved, not deleted.
 - [ ] Every event has an `order`.
 - [ ] The chain reads as one story with no missing step.
@@ -92,4 +105,4 @@ The timeline is carried by `order`, not by edges. Do not invent event-to-event e
 - [ ] Pivotal events marked, each one passing P1.
 - [ ] Every unknown or disagreement is a hotspot with `kind` and `priority`.
 - [ ] Any hotspot you close during the session carries a `resolution` - what the answer/decision/mitigation was. Closing one with nothing written down loses why it was closed; the validator warns.
-- [ ] Validator clean (`orphan-event` warnings are expected at this level - no commands exist yet).
+- [ ] No validation errors (`orphan-event` warnings are expected at this level - no commands exist yet).
