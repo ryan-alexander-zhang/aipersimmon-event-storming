@@ -14,7 +14,7 @@ Exit code 1 when there is at least one ERROR.
 import json
 import sys
 from collections import defaultdict
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 # The grammar is data, not code: grammar.json next to this script is the one copy the
 # skill keeps, and the editor's test suite checks it against the editor's own tables.
@@ -207,27 +207,61 @@ def link_problem(file):
     return None
 
 
+def read_part(base, cid, f):
+    try:
+        file = (base / f).resolve()
+        if base not in file.parents:
+            err(f"{f}: must stay inside the model folder")
+            return None
+        with file.open(encoding="utf-8") as source:
+            part = json.load(source)
+        if not isinstance(part, dict):
+            err(f"{f}: expected an object")
+            return None
+        return part
+    except FileNotFoundError:
+        err(f'context {cid}: linked file "{f}" is missing')
+    except (OSError, ValueError):
+        err(f"{f} is not valid JSON.")
+
+
 def merge_split(model, base):
     """Read the files a domain file's contexts link and merge them into one model.
     Returns the merged model, or None after reporting why it cannot be merged."""
-    links = {}
-    owners = {}
+    links, owners = {}, {}
     for c in model.get("contexts", []) if isinstance(model.get("contexts"), list) else []:
-        if not isinstance(c, dict) or "file" not in c:
+        if not isinstance(c, dict):
             continue
-        cid, f = str(c.get("id")), c["file"]
-        if not isinstance(f, str):
-            err(f"context {cid}: file must be a path")
-            return None
-        problem = link_problem(f)
-        if problem:
-            err(f'context {cid}: file "{f}" {problem}')
-            return None
-        if f in owners:
-            err(f'contexts {owners[f]} and {cid} both link "{f}" - one file each')
-            return None
-        owners[f] = cid
-        links[cid] = f
+        cid = str(c.get("id"))
+        for key in ("file", "languageFile"):
+            if key not in c:
+                continue
+            f = c[key]
+            if not isinstance(f, str):
+                err(f"context {cid}: {key} must be a path")
+                return None
+            problem = link_problem(f)
+            if problem:
+                err(f'context {cid}: {key} "{f}" {problem}')
+                return None
+            if f in owners:
+                err(f'contexts {owners[f]} and {cid} both link "{f}" - one file each')
+                return None
+            owners[f] = cid
+            if key == "file":
+                links[cid] = f
+                continue
+            if model.get("version") != DSL_VERSION or "language" in c:
+                err(f"context {cid}: use only languageFile in DSL {DSL_VERSION} or inline language")
+                return None
+            part = read_part(base, cid, f)
+            if part is None:
+                return None
+            if part.get("context") != cid or not isinstance(part.get("language"), list) \
+                    or "nodes" in part or "edges" in part:
+                err(f'{f}: expected context "{cid}" and its language array')
+                return None
+            c["language"] = part["language"]
     if not links:
         return model
 
@@ -260,14 +294,11 @@ def merge_split(model, base):
 
     ctx_edges = []
     for cid, f in links.items():
-        try:
-            with open(PurePosixPath(base) / f, encoding="utf-8") as fh:
-                part = json.load(fh)
-        except FileNotFoundError:
-            err(f'context {cid}: linked file "{f}" is missing')
+        part = read_part(base, cid, f)
+        if part is None:
             return None
-        except (OSError, json.JSONDecodeError):
-            err(f"{f} is not valid JSON.")
+        if "language" in part or "languageFile" in part:
+            err(f"{f}: declare language or languageFile on the context in domain.json")
             return None
         if not isinstance(part, dict) or not isinstance(part.get("nodes"), list) \
                 or not isinstance(part.get("edges"), list):
@@ -525,13 +556,13 @@ def check_health(nodes, edges, ctx_ids):
             c = sum(1 for _, r in inc[nid] if r == "handledBy")
             ev = sum(1 for _, r in out[nid] if r == "emits")
             if c > AGG_MAX_COMMANDS or ev > AGG_MAX_EVENTS:
-                warn(f"overloaded aggregate '{n['label']}': {c} command(s), {ev} event(s) - "
-                     "which rule do they all share? If none, it is two aggregates")
+                warn(f"overloaded aggregate '{n['label']}': {c} command(s), {ev} direct emits edge(s) - "
+                     "which rule do they all share? Test a split against concurrent changes")
             # its boundary is the invariants it protects: the constraints on the
             # commands it handles (decision-00018 G2)
             if lv == "design" and not any(
                     r2 == "constrainedBy" for s2, r in inc[nid] if r == "handledBy" for _, r2 in out[s2]):
-                warn(f"unguarded aggregate '{n['label']}': it protects no invariant - "
+                warn(f"unguarded aggregate '{n['label']}': no linked command constraint - "
                      "which rule can refuse its commands?")
         if t == "policy":
             if not any(r == "triggers" for _, r in inc[nid]):
@@ -644,7 +675,7 @@ def main():
         print("ERROR the model must be a JSON object")
         return 1
 
-    if model.get("version") != DSL_VERSION:
+    if model.get("version") not in ("5.2", DSL_VERSION):
         err(f"version must be the string \"{DSL_VERSION}\", found {model.get('version')!r}")
     meta = model.get("meta")
     if not isinstance(meta, dict):

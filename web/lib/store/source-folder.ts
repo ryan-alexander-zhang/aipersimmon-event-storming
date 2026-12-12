@@ -3,7 +3,7 @@
 // keeping the folder - to refresh it, or to save back to it - needs the File System
 // Access API, which only Chromium desktop has (decision-00011 §3).
 
-import { DOMAIN_FILE } from "@/lib/dsl/split";
+import { DOMAIN_FILE, linkProblem } from "@/lib/dsl/split";
 import type { ReadFailure } from "./source-file";
 
 type PickerWindow = Window & {
@@ -46,8 +46,12 @@ function linkedPaths(domain: string): string[] {
     const contexts = (JSON.parse(domain) as { contexts?: unknown }).contexts;
     if (!Array.isArray(contexts)) return [];
     return contexts
-      .map((c) => (typeof c === "object" && c !== null ? (c as { file?: unknown }).file : undefined))
-      .filter((f): f is string => typeof f === "string");
+      .flatMap((c) => {
+        if (!c || typeof c !== "object") return [];
+        const { file, languageFile } = c as Record<string, unknown>;
+        return [file, languageFile];
+      })
+      .filter((f): f is string => typeof f === "string" && !linkProblem(f));
   } catch {
     return [];
   }

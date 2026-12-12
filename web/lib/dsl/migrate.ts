@@ -116,5 +116,6 @@ export function migrateToLatest(raw: unknown): unknown {
   if (r.version === "4.0") r = migrateV4toV5(r) as Record<string, unknown>;
   if (r.version === "5.0") r = migrateV5toV51(r) as Record<string, unknown>;
   if (r.version === "5.1") r = migrateV51toV52(r) as Record<string, unknown>;
+  if (r.version === "5.2") r = { ...r, version: "5.3" };
   return r;
 }

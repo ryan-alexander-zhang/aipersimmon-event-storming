@@ -117,6 +117,8 @@ describe("analyzeModel", () => {
       expect(found[0].message).toContain("Order");
       // asks the G2 question, not only for a split (plan-00025-AC-6)
       expect(found[0].message).toContain("which rule do they all share?");
+      expect(found[0].message).toContain("direct emits");
+      expect(found[0].message).not.toContain("it is two aggregates");
     });
 
     it("does not flag an aggregate at the threshold", () => {
@@ -408,6 +410,8 @@ describe("heuristic findings [decision-00018]", () => {
     const at = (es: ESEdge[], level?: "design" | "process") =>
       of(analyzeModel(nodes, es, [], level), "unguarded-aggregate").map((f) => f.elementIds[0]);
     expect(at(edges, "design")).toEqual(["ag", "bare"]);
+    expect(of(analyzeModel(nodes, edges, [], "design"), "unguarded-aggregate")[0].message)
+      .toContain("no linked command constraint");
     expect(at([...edges, edge("c1", "k", "constrainedBy")], "design")).toEqual(["bare"]);
     expect(at(edges, "process")).toEqual([]);
   });

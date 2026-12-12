@@ -1139,7 +1139,7 @@ test("types and names the subdomain a Bounded Context realises; export carries i
     page.getByRole("button", { name: "Export" }).click(),
   ]);
   const exported = JSON.parse(readFileSync(await download.path(), "utf8"));
-  expect(exported.version).toBe("5.2");
+  expect(exported.version).toBe("5.3");
   // the subdomain is named after its context by default (decision-00016)
   expect(exported.contexts[0].subdomain).toEqual({ name: exported.contexts[0].name, type: "core" });
 

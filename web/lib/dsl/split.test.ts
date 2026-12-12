@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Model } from "./schema";
-import { importJSON, parseModel } from "./serialize";
+import { exportJSON, fromModel, importJSON, parseModel } from "./serialize";
 import { defaultLink, linkAll, linkProblem, mergeFiles, splitModel } from "./split";
 
 const META = { name: "m", level: "design" as const, createdAt: "t" };
@@ -213,5 +213,48 @@ describe("mergeFiles / splitModel [decision-00017]", () => {
       "contexts/pay.json",
       "contexts/shp.json",
     ]);
+  });
+});
+
+describe("a context's own language file", () => {
+  const file = "language/ord.json";
+  const linked = () => {
+    const m = model();
+    m.contexts = linkAll(m.contexts);
+    return splitModel(m);
+  };
+
+  it("keeps terms and avoid words through a folder round trip", () => {
+    const f = linked();
+    const owner = JSON.parse(f["domain.json"]).contexts[0];
+    expect(owner.language).toBeUndefined();
+    expect(owner.languageFile).toBe(file);
+    expect(JSON.parse(f[file])).toEqual({ context: "ord", language: MODEL.contexts[0].language });
+    const result = merge(f);
+    expect(result.ok && result.model.contexts[0].language).toEqual(MODEL.contexts[0].language);
+    if (!result.ok) throw new Error(result.error);
+    expect(splitModel(result.model)).toEqual(f);
+    const { nodes, edges, contexts, contextRelationships } = fromModel(result.model);
+    const flat = exportJSON(nodes, edges, contexts, result.model.meta, contextRelationships);
+    expect(flat).not.toContain("languageFile");
+    const restored = importJSON(flat);
+    expect(restored.ok && restored.model.contexts[0].language).toEqual(MODEL.contexts[0].language);
+  });
+
+  it("refuses links in a single file and checks every source of language", () => {
+    const f = linked();
+    const d = JSON.parse(f["domain.json"]);
+    const c = d.contexts[0];
+    expect(importJSON(JSON.stringify({ ...d, contexts: [{ ...c, file: undefined }] })).ok).toBe(false);
+    for (const overrides of [{ language: [] }, { languageFile: "../bad.json" },
+      { languageFile: "missing.json" }, { languageFile: c.file }]) {
+      const root = { ...d, contexts: [{ ...c, ...overrides }, ...d.contexts.slice(1)] };
+      expect(mergeFiles(JSON.stringify(root), f).ok).toBe(false);
+    }
+    for (const part of [{ context: "pay", language: [] }, { context: "ord" },
+      { context: "ord", language: [{ term: "Order", meaning: "a", avoid: ["Order"] }] }]) {
+      expect(merge({ ...f, [file]: JSON.stringify(part) }).ok).toBe(false);
+    }
+    expect(merge(edit(files(), "contexts/ord.json", (v) => { v.language = []; })).ok).toBe(false);
   });
 });

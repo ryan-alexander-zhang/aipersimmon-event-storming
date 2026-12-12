@@ -1,4 +1,4 @@
-# DSL v5.2 - full grammar
+# DSL v5.3 - full grammar
 
 `scripts/grammar.json` is the machine-readable copy of the element types, level gating,
 edge rules and context-relationship types below - it is what `scripts/validate.py`
@@ -25,7 +25,7 @@ validator will say so.
 
 ```json
 {
-  "version": "5.2",
+  "version": "5.3",
   "meta": { "name": "Order Fulfilment", "level": "design", "createdAt": "2026-08-17T00:00:00Z" },
   "contexts": [{ "id": "ord", "name": "Ordering", "order": 0, "subdomain": { "name": "Ordering", "type": "core" },
                  "purpose": "Turn a customer's intent into a confirmed, payable order.",
@@ -36,7 +36,7 @@ validator will say so.
 }
 ```
 
-- `version` must be the literal `"5.2"`. The editor still imports older files: a `5.0` or `5.1` file only changes its version; in a `4.0` file each `classification` moves into `subdomain.type`, the subdomain named after its context.
+- `version` must be the literal `"5.3"`. The editor still imports older files: a `5.0`, `5.1` or `5.2` file only changes its version; in a `4.0` file each `classification` moves into `subdomain.type`, the subdomain named after its context.
 - `meta.level` is one of `big-picture` | `process` | `design`. It is the view filter and the ceiling of every context's level: raise it as phases complete. See Level gating.
 - `meta.createdAt` is an ISO 8601 string.
 - `contexts`, `contextRelationships`, `nodes`, `edges` are arrays; all four may be empty.
@@ -206,22 +206,28 @@ A directional relationship (`source` = upstream) whose pair has a seam making th
 
 ## Split models - one file per context
 
-A model may live in a folder: `domain.json` plus one file per context. A context that carries `file` (a path relative to `domain.json`) keeps its elements in that file; a context without it keeps them inline. No `file` anywhere is an ordinary single-file model.
+A model may live in a folder: `domain.json` plus optional graph and language files per context. A context that carries `file` (a path relative to `domain.json`) keeps its elements in that file; a context without it keeps them inline. No `file` anywhere is an ordinary single-file model.
 
 ```text
 <slug>/
   domain.json        # version, meta, contexts (+ file), contextRelationships,
                      # Ungrouped nodes, cross-context edges
   contexts/ord.json  # { "context": "ord", "nodes": [...], "edges": [...] }
+  language/ord.json  # { "context": "ord", "language": [{ "term": "...", "meaning": "..." }] }
 ```
 
+- **Language.** On the context in `domain.json`, set `"languageFile": "language/ord.json"`
+  instead of inline `language`. The file must name the owning context and contain a
+  `language` array. The same path restrictions apply to both links. Paths must be
+  unique across all links. Keep terms out of graph files. A merged export embeds
+  every term and removes both links. Existing 5.2 models with inline language still load.
 - **Membership is the file.** A node in a context file has no `context` key - writing one is an ERROR. A node in `domain.json` may only name a context that has no `file`.
 - **An edge lives where both its ends live.** Both ends in one linked context: that context's file. Anything else - crossing two contexts, or touching an Ungrouped node - goes in `domain.json`. A context file never references another file.
 - **Ids are unique across all files**; `order` stays one global sequence across them.
 - **`file`** is relative, stays inside the folder, ends `.json`, is not `domain.json`, and no two contexts share one. Default `contexts/<context id>.json`.
 - Validate the folder with `validate.py <slug>/domain.json`; errors name the file they are in.
 
-Split when the user agrees after the Context Map; Big Picture stays one file, because there are no contexts to split by yet. To split: give every context a `file`, move its nodes (dropping `context`) and its internal edges into that file, leave everything else in `domain.json`.
+Split when the user agrees after the Context Map; Big Picture stays one file, because there are no contexts to split by yet. To split: give every context a `file`, move its nodes (dropping `context`) and its internal edges into that file, move its language into its linked language file, and leave everything else in `domain.json`.
 
 ## Level gating
 
@@ -254,7 +260,7 @@ Everything else that depends on level also uses the effective level, element by 
 - A relation the type pair does not allow (`policy -> domainEvent`, `command -> command`).
 - A node type not allowed at its effective level - for example a command in a context still at `big-picture`.
 - A design-level policy without `execution`.
-- A `separateWays` pair that shares a seam or carries another relationship - the model says both that they do not integrate and that they do (decision-00020). Use the relationship the seams show, or remove the seam.
+- A `separateWays` pair that shares a seam or carries another relationship - the model says both that they do not integrate and that they do. Use the relationship the seams show, or remove the seam.
 - In a split model: a `context` key on a node in a context file, or an edge left in `domain.json` whose both ends are in one context file.
 - `context` id that is not declared in `contexts`.
 - A design-level context without `purpose`, a term listed twice in one context's `language`, or an `avoid` word that is a term of the same context.

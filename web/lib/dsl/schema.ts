@@ -8,7 +8,7 @@ import { ELEMENT_TYPES } from "@/lib/eventstorming/elements";
 import { LEVELS } from "@/lib/eventstorming/levels";
 import { RELATION_TYPES } from "@/lib/eventstorming/relations";
 
-export const DSL_VERSION = "5.2";
+export const DSL_VERSION = "5.3";
 
 export const propertiesSchema = z.object({
   description: z.string().optional(),
@@ -92,6 +92,8 @@ export const contextSchema = z.object({
   // Where this context's elements live when the model is split: a path relative to
   // the domain file (decision-00017). Absent = inline in the domain file.
   file: z.string().min(1).optional(),
+  // On disk the language lives here. In memory the terms are always resolved.
+  languageFile: z.string().min(1).optional(),
   // Evans's Big Ball of Mud: the boundary is drawn around a recognised mess so its
   // model is not let propagate. A designation of the context itself, not a
   // relationship; orthogonal to its subdomain (decision-00015).

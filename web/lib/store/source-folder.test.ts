@@ -156,3 +156,9 @@ describe("a folder as a Project source [decision-00017]", () => {
     expect(await readFolderInput([file("ride/contexts/ord.json", "O")])).toBeNull();
   });
 });
+
+it("reads the per-context glossary as well as its graph", async () => {
+  const domain = JSON.stringify({ contexts: [{ file: "a.json", languageFile: "language/a.json" }] });
+  const handle = folder({ "domain.json": domain, "a.json": "graph", language: { "a.json": "terms" } });
+  expect(await readFolder(handle)).toEqual({ ok: true, domain, files: { "a.json": "graph", "language/a.json": "terms" } });
+});

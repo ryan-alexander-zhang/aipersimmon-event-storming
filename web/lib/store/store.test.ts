@@ -1023,7 +1023,7 @@ describe("snapshots + compare [spec-00008]", () => {
 
 describe("the active Project [spec-00012]", () => {
   const model: Model = {
-    version: "5.2",
+    version: "5.3",
     meta: { name: "Ordering", level: "design", createdAt: "2026-01-01T00:00:00.000Z" },
     contexts: [{ id: "ord", name: "Ordering", order: 0 }],
     contextRelationships: [],

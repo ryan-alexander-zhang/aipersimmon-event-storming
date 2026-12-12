@@ -125,7 +125,7 @@ export function exportJSON(
 ): string {
   // One merged file holds every element inline, so no context may point elsewhere
   // (decision-00017).
-  const inline = contexts.map((c) => ({ ...c, file: undefined }));
+  const inline = contexts.map((c) => ({ ...c, file: undefined, languageFile: undefined }));
   return JSON.stringify(toModel(nodes, edges, inline, meta, contextRelationships), null, 2);
 }
 
@@ -144,7 +144,7 @@ export function importJSON(json: string): ImportResult {
   // (issue-00042). Only mergeFiles follows links, so a single file must refuse.
   const contexts = (raw as { contexts?: unknown } | null)?.contexts;
   const links = Array.isArray(contexts)
-    ? contexts.flatMap((c) => (typeof c?.file === "string" ? [c.file as string] : []))
+    ? contexts.flatMap((c) => [c?.file, c?.languageFile].filter((p): p is string => typeof p === "string"))
     : [];
   if (links.length > 0) {
     return {

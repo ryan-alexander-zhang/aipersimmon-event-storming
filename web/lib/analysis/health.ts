@@ -167,7 +167,7 @@ export function analyzeModel(
         id: `overloaded-aggregate:${n.id}`,
         type: "overloaded-aggregate",
         severity: "info",
-        message: `Aggregate '${n.data.label}' handles ${handled} command(s) and emits ${emitted} event(s) - which rule do they all share? If none, it is two aggregates`,
+        message: `Aggregate '${n.data.label}' handles ${handled} command(s) with ${emitted} direct emits edge(s) - which rule do they all share? Test a split against concurrent changes`,
         elementIds: [n.id],
       });
     }
@@ -313,7 +313,7 @@ export function analyzeModel(
         id: `unguarded-aggregate:${n.id}`,
         type: "unguarded-aggregate",
         severity: "warning",
-        message: `Aggregate '${n.data.label}' protects no invariant - which rule can refuse its commands?`,
+        message: `Aggregate '${n.data.label}' has no linked command constraint - which rule can refuse its commands?`,
         elementIds: [n.id],
       });
     }

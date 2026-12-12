@@ -2,7 +2,7 @@
 // Context (decision-00017). In memory it is always one Model: mergeFiles reads the
 // files into it, splitModel writes it back out. Nothing else knows files exist.
 
-import type { Context, Model } from "./schema";
+import { DSL_VERSION, type Context, type Model } from "./schema";
 import { type ImportResult, parseModel } from "./serialize";
 
 export const DOMAIN_FILE = "domain.json";
@@ -30,13 +30,17 @@ export const defaultLink = (id: string): string => `contexts/${id.replace(/[^A-Z
 /** Every context links to a file of its own; ones already linked keep their link. Two
  *  ids that clean up to one path (`a b`, `a-b`) get numbered, never a shared file. */
 export function linkAll(contexts: Context[]): Context[] {
-  const taken = new Set(contexts.flatMap((c) => (c.file ? [c.file] : [])));
-  return contexts.map((c) => {
-    if (c.file) return c;
-    let file = defaultLink(c.id);
-    for (let n = 2; taken.has(file); n++) file = defaultLink(`${c.id}-${n}`);
+  const taken = new Set(contexts.flatMap((c) => [c.file, c.languageFile]));
+  function allocate(path: string) {
+    let file = path;
+    for (let n = 2; taken.has(file); n++) file = path.replace(/\.json$/, `-${n}.json`);
     taken.add(file);
-    return { ...c, file };
+    return file;
+  }
+  return contexts.map((c) => {
+    const file = c.file ?? allocate(defaultLink(c.id));
+    if (!c.language || c.languageFile) return { ...c, file };
+    return { ...c, file, languageFile: allocate(defaultLink(c.id).replace(/^contexts\//, "language/")) };
   });
 }
 
@@ -60,17 +64,34 @@ export function mergeFiles(domainText: string, files: Record<string, string>): I
   const linkOf = new Map<string, string>(); // context id -> its file
   const owner = new Map<string, string>(); // file -> context id
   for (const c of list(domain.contexts)) {
-    if (c.file === undefined) continue;
     const id = String(c.id);
-    if (typeof c.file !== "string") return fail(`context ${id}: file must be a path`);
-    const problem = linkProblem(c.file);
-    if (problem) return fail(`context ${id}: file "${c.file}" ${problem}`);
-    const other = owner.get(c.file);
-    if (other) return fail(`contexts ${other} and ${id} both link "${c.file}" - one file each`);
-    if (files[c.file] === undefined) return fail(`context ${id}: linked file "${c.file}" is missing`);
-    owner.set(c.file, id);
-    linkOf.set(id, c.file);
+    for (const key of ["file", "languageFile"]) {
+      const file = c[key];
+      if (file === undefined) continue;
+      if (typeof file !== "string") return fail(`context ${id}: ${key} must be a path`);
+      const problem = linkProblem(file);
+      if (problem) return fail(`context ${id}: ${key} "${file}" ${problem}`);
+      const other = owner.get(file);
+      if (other) return fail(`contexts ${other} and ${id} both link "${file}" - one file each`);
+      if (files[file] === undefined) return fail(`context ${id}: linked file "${file}" is missing`);
+      owner.set(file, id);
+      if (key === "file") {
+        linkOf.set(id, file);
+        continue;
+      }
+      if (domain.version !== DSL_VERSION) return fail(`languageFile requires DSL ${DSL_VERSION}`);
+      if ("language" in c) return fail(`context ${id}: choose language or languageFile`);
+      const read = parse(files[file], file);
+      if (!read.ok) return fail(read.error);
+      const part = read.value;
+      if (!isObject(part) || part.context !== id || !Array.isArray(part.language) ||
+          "nodes" in part || "edges" in part) {
+        return fail(`${file}: expected context "${id}" and its language array`);
+      }
+      c.language = part.language;
+    }
   }
+
   if (linkOf.size === 0) return parseModel(domain);
 
   // Where each id was seen, so a duplicate names both files.
@@ -108,6 +129,9 @@ export function mergeFiles(domainText: string, files: Record<string, string>): I
     if (!read.ok) return fail(read.error);
     if (!isObject(read.value) || !Array.isArray(read.value.nodes) || !Array.isArray(read.value.edges)) {
       return fail(`${file}: must be { "context", "nodes", "edges" }`);
+    }
+    if ("language" in read.value || "languageFile" in read.value) {
+      return fail(`${file}: declare language or languageFile on the context in domain.json`);
     }
     if (read.value.context !== id) {
       return fail(`${file}: says context "${String(read.value.context)}", but context ${id} links it`);
@@ -169,11 +193,16 @@ export function splitModel(model: Model): Record<string, string> {
   const out: Record<string, string> = {
     [DOMAIN_FILE]: write({
       ...model,
+      contexts: model.contexts.map((c) => c.languageFile ? { ...c, language: undefined } : c),
       nodes: model.nodes.filter((n) => homeOf(n.id) === null),
       edges: model.edges.filter((e) => edgeHome.get(e.id) === null),
     }),
   };
   for (const c of model.contexts) {
+    if (c.languageFile) {
+      if (!c.language) throw new Error(`Missing language for ${c.id}`);
+      out[c.languageFile] = write({ context: c.id, language: c.language });
+    }
     if (!c.file) continue;
     out[c.file] = write({
       context: c.id,
