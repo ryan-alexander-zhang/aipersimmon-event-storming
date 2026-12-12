@@ -2004,6 +2004,7 @@ test("a dimmed board paints no translucent elements [issue-00029]", async ({ pag
 const isolateAroundOrderPlaced = async (page: Page) => {
   await openBoard(page);
   await page.setInputFiles("input[type=file]", fixture("model.json"));
+  await expect(page.getByRole("button", { name: "Exit Isolate" })).toHaveCount(0);
   await page.getByRole("button", { name: "Design" }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(8);
   await nodes(page, "domainEvent").filter({ hasText: "Order Placed" }).click();
@@ -2054,9 +2055,6 @@ test("Isolate stays visible with nothing selected and exits with Esc [design-000
 }) => {
   const all = page.locator(".react-flow__node");
   const chip = page.getByRole("button", { name: "Exit Isolate" });
-  await openBoard(page);
-  await page.setInputFiles("input[type=file]", fixture("model.json"));
-  await expect(chip).toHaveCount(0); // nothing isolated → no chip
   await isolateAroundOrderPlaced(page);
   await expect(chip).toBeVisible();
 
