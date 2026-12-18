@@ -29,23 +29,37 @@ import type { ProjectRecord, ProjectSource } from "./projects";
 import { eventSlotIndex, gapOrder, normalizeOrders, slotOrders, timelineOrder } from "./timeline";
 import type { ESEdge, ESNode, ESNodeData } from "./types";
 
-/** What an isolate view is framed on: the element selected when Isolate was
- *  switched on, or a whole Bounded Context. */
-export interface IsolateAnchor {
-  kind: "element" | "context";
-  id: string;
-}
-
-/** Isolate ("focus mode") view state: hide everything outside the anchor's slice —
- *  an element's `depth`-hop neighbourhood in `direction`, or a context's members
- *  and what they are directly related to. The anchor is **pinned** when Isolate is
- *  switched on, so selecting another element inside the view reads it without
- *  re-framing the view. `direction`/`depth` apply to an element anchor only. */
+/** Isolate ("focus mode") view state: hide everything outside the anchor element's
+ *  `depth`-hop neighbourhood in `direction`, within the Context Scope. The anchor is
+ *  **pinned** when Isolate is switched on, so selecting another element inside the
+ *  view reads it without re-framing the view. A whole context is read through the
+ *  Context Scope instead (decision-00023). */
 export interface IsolateState {
   active: boolean;
   direction: IsolateDirection;
   depth: number;
-  anchor: IsolateAnchor | null;
+  /** The anchor element's id. */
+  anchor: string | null;
+}
+
+/** The walkthrough's steps: the scenario's events, or the Timeline's, keeping only
+ *  members of the Context Scope's contexts; an empty scope keeps them all
+ *  (decision-00023). */
+/** A running walkthrough starts again at the first step of a changed scope. */
+function restartWalk(state: ESState, contextScope: string[]): Partial<ESState> {
+  if (!state.walk.active) return {};
+  const order = walkSteps(state.nodes, contextScope, state.walk.scenario);
+  return { walk: { ...state.walk, index: 0 }, selectedId: order[0] ?? null };
+}
+
+export function walkSteps(nodes: ESNode[], contextScope: string[], scenario?: string[]): string[] {
+  const order = scenario?.length ? scenario : timelineOrder(nodes);
+  if (contextScope.length === 0) return order;
+  const contextOf = new Map(nodes.map((n) => [n.id, n.data.context]));
+  return order.filter((id) => {
+    const c = contextOf.get(id);
+    return c !== undefined && contextScope.includes(c);
+  });
 }
 
 /** How far the walkthrough's Reading Scope can be widened, in hops around the
@@ -116,9 +130,9 @@ export interface ESState {
   selectedId: string | null;
   /** Transient hover target; drives the focus highlight, never persisted. */
   hoveredId: string | null;
-  /** Bounded Context Focus (spec-00010): the focused context's slice stays vivid
-   *  and the rest dims. View-only, never persisted. */
-  focusedContext: string | null;
+  /** The Context Scope (decision-00023): the contexts whose slice the board keeps,
+   *  hiding the rest; empty = the whole board. View-only, never persisted. */
+  contextScope: string[];
   /** Transient hovered edge; drives edge-hover isolation, never persisted. */
   hoveredEdgeId: string | null;
   /** Clicked (selected) edge; a sticky highlight and the Delete-key target
@@ -156,7 +170,6 @@ export interface ESState {
 
   setLevel: (level: Level) => void;
   toggleIsolate: () => void;
-  isolateContext: (contextId: string) => void;
   setIsolateDirection: (direction: IsolateDirection) => void;
   setIsolateDepth: (depth: number) => void;
   toggleHealth: () => void;
@@ -270,9 +283,10 @@ export interface ESState {
   setHoveredEdge: (id: string | null) => void;
   /** Select (highlight) an edge, or clear with null (us-00025-FR-3). */
   setSelectedEdge: (id: string | null) => void;
-  /** Focus a Bounded Context (single-select); passing the current id or null
-   *  clears focus. */
-  setFocusedContext: (id: string | null) => void;
+  /** Click a context: the scope becomes it alone, or empties when it already is.
+   *  `additive` (Cmd/Shift-click) adds it, or removes it when it is in the scope. */
+  selectContext: (id: string, additive: boolean) => void;
+  clearContextScope: () => void;
   setModel: (model: {
     nodes: ESNode[];
     edges: ESEdge[];
@@ -311,7 +325,7 @@ const initializer: StateCreator<ESState> = (set, get) => ({
   level: "design",
   selectedId: null,
   hoveredId: null,
-  focusedContext: null,
+  contextScope: [],
   hoveredEdgeId: null,
   selectedEdgeId: null,
   isolate: { active: false, direction: "down", depth: 2, anchor: null },
@@ -340,25 +354,21 @@ const initializer: StateCreator<ESState> = (set, get) => ({
     const on = !get().isolate.active;
     // Switching on pins the current selection as the anchor; switching off releases it.
     const selectedId = get().selectedId;
-    const anchor: IsolateAnchor | null =
-      on && selectedId ? { kind: "element", id: selectedId } : null;
+    const anchor = on && selectedId ? selectedId : null;
     set({ isolate: { ...get().isolate, active: on, anchor } });
   },
-  // Isolating a whole Bounded Context: the same view, anchored on the context
-  // instead of an element (its `⋯` menu is the entry point).
-  isolateContext: (contextId) =>
-    set({ isolate: { ...get().isolate, active: true, anchor: { kind: "context", id: contextId } } }),
   setIsolateDirection: (direction) => set({ isolate: { ...get().isolate, direction } }),
   setIsolateDepth: (depth) => set({ isolate: { ...get().isolate, depth: Math.max(1, depth) } }),
   // Health and Versions dock into the same column, so opening one closes the other.
   toggleHealth: () => set({ healthOpen: !get().healthOpen, versionsOpen: false }),
 
   // A walkthrough carries its own Reading Scope (us-00029), so it never shares a
-  // board with Isolate — two independent pointers into one board is what made a step
-  // land on an event the isolated board had hidden (issue-00031). Starting one leaves
-  // Isolate; the editor and the panel keep it unavailable until the walk ends.
+  // board with element Isolate — two independent pointers into one board is what made
+  // a step land on an event the isolated board had hidden (issue-00031). Starting one
+  // leaves Isolate; the editor and the panel keep it unavailable until the walk ends.
+  // The Context Scope stays: the walk reads inside it (decision-00023).
   startWalkthrough: (scenario) => {
-    const order = scenario?.length ? scenario : timelineOrder(get().nodes);
+    const order = walkSteps(get().nodes, get().contextScope, scenario);
     set({
       walk: { scope: get().walk.scope, active: true, index: 0, ...(scenario?.length && { scenario }) },
       selectedId: order[0] ?? null,
@@ -366,7 +376,7 @@ const initializer: StateCreator<ESState> = (set, get) => ({
     });
   },
   walkStep: (dir) => {
-    const order = get().walk.scenario ?? timelineOrder(get().nodes);
+    const order = walkSteps(get().nodes, get().contextScope, get().walk.scenario);
     if (order.length === 0) return;
     const index = Math.min(order.length - 1, Math.max(0, get().walk.index + dir));
     set({ walk: { ...get().walk, index }, selectedId: order[index] });
@@ -514,7 +524,7 @@ const initializer: StateCreator<ESState> = (set, get) => ({
       contexts,
       contextRelationships,
       selectedId: null,
-      focusedContext: get().focusedContext === id ? null : get().focusedContext,
+      contextScope: get().contextScope.filter((c) => c !== id),
     });
   },
 
@@ -674,7 +684,18 @@ const initializer: StateCreator<ESState> = (set, get) => ({
   setHovered: (id) => set({ hoveredId: id }),
   setHoveredEdge: (id) => set({ hoveredEdgeId: id }),
   setSelectedEdge: (id) => set({ selectedEdgeId: id }),
-  setFocusedContext: (id) => set({ focusedContext: id === get().focusedContext ? null : id }),
+  selectContext: (id, additive) => {
+    const scope = get().contextScope;
+    const next = additive
+      ? scope.includes(id)
+        ? scope.filter((c) => c !== id)
+        : [...scope, id]
+      : scope.length === 1 && scope[0] === id
+        ? []
+        : [id];
+    set({ contextScope: next, ...restartWalk(get(), next) });
+  },
+  clearContextScope: () => set({ contextScope: [], ...restartWalk(get(), []) }),
   setModel: ({ nodes, edges, contexts, contextRelationships, level }) =>
     set({
       nodes: laidOut(nodes, edges, contexts, level ?? get().level),
@@ -684,7 +705,7 @@ const initializer: StateCreator<ESState> = (set, get) => ({
       level: level ?? get().level,
       selectedId: null,
       hoveredId: null,
-      focusedContext: null,
+      contextScope: [],
       hoveredEdgeId: null,
       selectedEdgeId: null,
       isolate: { ...get().isolate, active: false, anchor: null },
@@ -705,7 +726,7 @@ const initializer: StateCreator<ESState> = (set, get) => ({
       contextRelationships: [],
       selectedId: null,
       hoveredId: null,
-      focusedContext: null,
+      contextScope: [],
       hoveredEdgeId: null,
       selectedEdgeId: null,
       isolate: { ...get().isolate, active: false, anchor: null },

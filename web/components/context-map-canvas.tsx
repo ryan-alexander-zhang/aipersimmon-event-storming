@@ -38,8 +38,8 @@ function ContextMapSurface() {
   const addContextRelationship = useESStore((s) => s.addContextRelationship);
   const hoveredEdgeId = useESStore((s) => s.hoveredEdgeId);
   const setHoveredEdge = useESStore((s) => s.setHoveredEdge);
-  const focusedContext = useESStore((s) => s.focusedContext);
-  const setFocusedContext = useESStore((s) => s.setFocusedContext);
+  const contextScope = useESStore((s) => s.contextScope);
+  const selectContext = useESStore((s) => s.selectContext);
   // Node hover only previews (nothing committed), so it is this surface's own view
   // state; the board's `hoveredId` names a board node and must not take a context id.
   const [hoveredContext, setHoveredContext] = useState<string | null>(null);
@@ -68,20 +68,27 @@ function ContextMapSurface() {
     [relationships, hoveredEdgeId],
   );
 
-  // Bounded Context Focus on this surface (spec-00010), read the board's way
-  // (design-00003 Tier A): clicking a context commits it — that context, the
-  // contexts one relationship away and those relationships stay vivid, the rest
-  // dims. A node hover only previews while nothing is committed, so reading a
-  // relationship's label never disturbs the chosen focus.
-  const contextFocus = useMemo(
-    () => computeFocus(focusedContext ?? hoveredContext, relationships),
-    [focusedContext, hoveredContext, relationships],
-  );
+  // The Context Scope on this surface (decision-00023): clicking selects the same
+  // contexts as on the board. The map is small, so it hides nothing — the selected
+  // contexts, the contexts one relationship away from any of them and those
+  // relationships stay vivid, the rest dims (design-00003 Tier A). A node hover only
+  // previews while nothing is selected, so reading a relationship's label never
+  // disturbs the chosen scope.
+  const committed = contextScope.length > 0;
+  const contextFocus = useMemo(() => {
+    const anchors = committed ? contextScope : [hoveredContext];
+    const sets = anchors.map((id) => computeFocus(id, relationships));
+    return {
+      active: sets.some((f) => f.active),
+      nodeIds: new Set(sets.flatMap((f) => [...f.nodeIds])),
+      edgeIds: new Set(sets.flatMap((f) => [...f.edgeIds])),
+    };
+  }, [committed, contextScope, hoveredContext, relationships]);
 
   // Edge hover traces on top of any of that, but inside a committed focus only on
   // relationships within it — hovering an out-of-scope line does nothing.
   const activeHovered =
-    hoveredRelationship && (!focusedContext || contextFocus.edgeIds.has(hoveredRelationship.id))
+    hoveredRelationship && (!committed || contextFocus.edgeIds.has(hoveredRelationship.id))
       ? hoveredRelationship
       : null;
 
@@ -181,10 +188,9 @@ function ContextMapSurface() {
       onConnect={onConnect}
       onEdgeMouseEnter={(_, e) => setHoveredEdge(e.id)}
       onEdgeMouseLeave={() => setHoveredEdge(null)}
-      onNodeClick={(_, n) => setFocusedContext(n.id)}
+      onNodeClick={(e, n) => selectContext(n.id, e.metaKey || e.shiftKey)}
       onNodeMouseEnter={(_, n) => setHoveredContext(n.id)}
       onNodeMouseLeave={() => setHoveredContext(null)}
-      onPaneClick={() => setFocusedContext(null)}
       deleteKeyCode={null}
       minZoom={0.2}
       fitView

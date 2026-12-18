@@ -4,9 +4,8 @@ import { useReactFlow } from "@xyflow/react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { computeNeighborhood } from "@/lib/store/focus";
-import { useESStore, WALK_SCOPE_MAX } from "@/lib/store/store";
+import { useESStore, WALK_SCOPE_MAX, walkSteps } from "@/lib/store/store";
 import { ScenarioPicker } from "./scenario-picker";
-import { timelineOrder } from "@/lib/store/timeline";
 
 /** Narrative walkthrough overlay (spec-00005): steps through the Domain Event
  *  timeline. Read-only — it moves the selection (so the board dims to the current
@@ -22,7 +21,9 @@ export function Walkthrough() {
   const { fitView } = useReactFlow();
 
   const scenario = useESStore((s) => s.walk.scenario);
-  const order = scenario ?? timelineOrder(nodes);
+  const contextScope = useESStore((s) => s.contextScope);
+  // Within a Context Scope the walk reads only its contexts' events (decision-00023).
+  const order = walkSteps(nodes, contextScope, scenario);
   const total = order.length;
   const currentId = order[index];
   const label = nodes.find((n) => n.id === currentId)?.data.label ?? "—";

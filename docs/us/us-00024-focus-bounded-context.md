@@ -8,6 +8,8 @@ parent: spec-00010-bounded-context-focus
 
 # User Story: focus a bounded context
 
+> **Superseded in part by [decision-00023](../decision/decision-00023-context-scope-replaces-focus-and-composes-with-the-walkthrough.md):** clicking a context now sets the Context Scope, which hides and re-lays out the board instead of dimming it; Cmd/Shift-click adds contexts.
+
 As a Modeler,
 I want to click a Bounded Context and see only its slice stand out while the rest
 of the board dims,

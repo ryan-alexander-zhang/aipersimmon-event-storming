@@ -8,6 +8,8 @@ parent: prd-00002-complex-business-analysis
 
 # Spec: bounded context focus + compact context header
 
+> **Superseded in part by [decision-00023](../decision/decision-00023-context-scope-replaces-focus-and-composes-with-the-walkthrough.md):** clicking a context now sets the Context Scope, which hides and re-lays out the board instead of dimming it. The compact header stands.
+
 > The shippable capability: make the Bounded Context header **scale to many
 > contexts** (compact, fixed-height) and let a Modeler **click a context to focus
 > it** — its slice stays vivid while everything else dims — so membership is

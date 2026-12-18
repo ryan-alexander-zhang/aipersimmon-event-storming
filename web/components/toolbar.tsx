@@ -21,6 +21,9 @@ export function Toolbar() {
   const compareActive = useESStore((s) => s.compare.active);
   const isolate = useESStore((s) => s.isolate);
   const toggleIsolate = useESStore((s) => s.toggleIsolate);
+  const contextScope = useESStore((s) => s.contextScope);
+  const clearContextScope = useESStore((s) => s.clearContextScope);
+  const contexts = useESStore((s) => s.contexts);
   const projectName = useESStore((s) => s.activeProject?.name ?? "Event Storming");
   const saveError = useESStore((s) => s.saveError);
 
@@ -117,6 +120,22 @@ export function Toolbar() {
         >
           <Crosshair size={14} /> Isolate
           <X size={13} className="text-zinc-400" />
+        </button>
+      )}
+      {/* The Context Scope hides most of the board and survives the clearing click,
+          so it says which contexts it keeps and offers its exit (decision-00023). */}
+      {contextScope.length > 0 && !discoveryActive && !compareActive && (
+        <button
+          type="button"
+          aria-label="Clear context scope"
+          title="Reading only these contexts — Esc to show the whole board"
+          className="flex max-w-xs items-center gap-1.5 rounded-md bg-zinc-800 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-700"
+          onClick={clearContextScope}
+        >
+          <span className="truncate" data-testid="context-scope">
+            {contextScope.map((id) => contexts.find((c) => c.id === id)?.name ?? id).join(", ")}
+          </span>
+          <X size={13} className="shrink-0 text-zinc-400" />
         </button>
       )}
       {discoveryActive && (

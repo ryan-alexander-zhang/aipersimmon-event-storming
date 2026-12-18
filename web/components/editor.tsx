@@ -37,12 +37,7 @@ import { isValidConnection as canConnect } from "@/lib/eventstorming/relations";
 import { computeEdgeOffsets } from "@/lib/layout/edge-spread";
 import { COL_W, computeIsolateLayout, NODE_W } from "@/lib/layout/layout";
 import { isShownByFilter, matchesQuery } from "@/lib/store/filter";
-import {
-  computeContextFocus,
-  computeContextNeighborhood,
-  computeFocus,
-  computeNeighborhood,
-} from "@/lib/store/focus";
+import { computeContextScope, computeFocus, computeNeighborhood } from "@/lib/store/focus";
 import {
   getActiveProjectId,
   loadProject,
@@ -50,8 +45,8 @@ import {
   saveProject,
   setActiveProjectId,
 } from "@/lib/store/projects";
-import { type ESState, useESStore } from "@/lib/store/store";
-import { dropOrder, dropTarget, slotOrders, timelineOrder } from "@/lib/store/timeline";
+import { type ESState, useESStore, walkSteps } from "@/lib/store/store";
+import { dropOrder, dropTarget, slotOrders } from "@/lib/store/timeline";
 import type { ESEdge, ESNode } from "@/lib/store/types";
 
 const defaultEdgeOptions = {
@@ -309,8 +304,7 @@ function Canvas() {
   const removeEdge = useESStore((s) => s.removeEdge);
   const selectedId = useESStore((s) => s.selectedId);
   const hoveredId = useESStore((s) => s.hoveredId);
-  const focusedContext = useESStore((s) => s.focusedContext);
-  const setFocusedContext = useESStore((s) => s.setFocusedContext);
+  const contextScope = useESStore((s) => s.contextScope);
   const contexts = useESStore((s) => s.contexts);
   const level = useESStore((s) => s.level);
   const isolate = useESStore((s) => s.isolate);
@@ -318,7 +312,10 @@ function Canvas() {
   const walkActive = useESStore((s) => s.walk.active);
   const walkIndex = useESStore((s) => s.walk.index);
   const scenario = useESStore((s) => s.walk.scenario);
-  const walkOrder = useMemo(() => walkActive ? scenario ?? timelineOrder(nodes) : [], [walkActive, scenario, nodes]);
+  const walkOrder = useMemo(
+    () => (walkActive ? walkSteps(nodes, contextScope, scenario) : []),
+    [walkActive, scenario, nodes, contextScope],
+  );
   const scopeHops = useESStore((s) => s.walk.scope);
   const discoveryActive = useESStore((s) => s.discovery.active);
   const contextMapOpen = useESStore((s) => s.contextMapOpen);
@@ -381,18 +378,15 @@ function Canvas() {
         cancelRef.current = true;
         return;
       }
-      // Escape (not mid-drag) clears Bounded Context Focus (spec-00010), and with
-      // no context focused it leaves Isolate — the keyboard exit for a mode that
-      // is sticky across the clearing click (design-00003 §3 Tier C).
+      // Escape (not mid-drag) leaves Isolate, the narrower view, and otherwise clears
+      // the Context Scope — the keyboard exits for two views that are sticky across
+      // the clearing click (design-00003 §3 Tier C, decision-00023).
       if (e.key === "Escape") {
-        const s = useESStore.getState();
-        if (s.focusedContext) {
-          s.setFocusedContext(null);
-          return;
-        }
         const t = e.target as HTMLElement | null;
         if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+        const s = useESStore.getState();
         if (s.isolate.active) s.toggleIsolate();
+        else if (s.contextScope.length > 0) s.clearContextScope();
         return;
       }
       // "i" is the keyboard twin of the panel's Isolate On/Off — the same switch, so
@@ -442,8 +436,24 @@ function Canvas() {
   // Inside a committed scope the hovered node cannot change the result, so it must
   // not be a dependency either: every node the pointer crossed rebuilt `focus`, and
   // through it the whole edge decoration chain, for an identical set (issue-00028).
-  const scoped = !!(focusedContext || selectedId);
+  const scoped = !!selectedId;
   const hoverPreview = scoped ? null : hoveredId;
+
+  // The Context Scope (decision-00023): the selected contexts' slice, or null for the
+  // whole board. Every other reading below works on the graph it keeps — its
+  // elements and the relations among them — so none of them brings back an element
+  // the scope hid.
+  const scopeSlice = useMemo(
+    () => computeContextScope(contextScope, nodes, edges),
+    [contextScope, nodes, edges],
+  );
+  const scopedEdges = useMemo(
+    () =>
+      scopeSlice
+        ? edges.filter((e) => scopeSlice.nodeIds.has(e.source) && scopeSlice.nodeIds.has(e.target))
+        : edges,
+    [scopeSlice, edges],
+  );
 
   // The walkthrough's Reading Scope (us-00029): the Current Step's neighbourhood at
   // `walk.scope` hops in either direction. It is the walkthrough's own scope — the
@@ -454,49 +464,47 @@ function Canvas() {
     if (!walkActive) return null;
     const current = walkOrder[walkIndex] ?? null;
     if (!current) return null;
-    return computeNeighborhood(current, edges, { depth: scopeHops, direction: "both" });
-  }, [walkActive, walkIndex, scopeHops, walkOrder, edges]);
+    return computeNeighborhood(current, scopedEdges, { depth: scopeHops, direction: "both" });
+  }, [walkActive, walkIndex, scopeHops, walkOrder, scopedEdges]);
 
-  // The whole timeline is kept whatever the scope, so the reader never loses the
-  // global picture of where the story is (us-00029-FR-1).
-  const eventIds = useMemo(
-    () => nodes.filter((n) => n.type === "domainEvent").map((n) => n.id),
-    [nodes],
-  );
+  // Every step of the walk is kept whatever the hops, so the reader never loses the
+  // picture of where the story is (us-00029-FR-1): the whole Timeline, or within a
+  // Context Scope the scope's own events (decision-00023).
+  const eventIds = useMemo(() => walkSteps(nodes, contextScope), [nodes, contextScope]);
 
   const focus = useMemo(() => {
     if (walkScope) return { active: true, ...walkScope };
-    if (focusedContext) return computeContextFocus(focusedContext, nodes, edges);
-    if (selectedId) return computeFocus(selectedId, edges);
-    return computeFocus(hoverPreview, edges);
-  }, [walkScope, focusedContext, selectedId, hoverPreview, nodes, edges]);
+    if (selectedId) return computeFocus(selectedId, scopedEdges);
+    return computeFocus(hoverPreview, scopedEdges);
+  }, [walkScope, selectedId, hoverPreview, scopedEdges]);
 
-  // Isolate ("focus mode"): keep only the anchor's slice — an element's N-hop
-  // neighbourhood, or a Bounded Context's members and what they are directly
-  // related to; otherwise null (show everything the types allow). The anchor is
-  // pinned when Isolate is switched on, so selecting another element inside the
-  // view reads it without re-framing the view (issue-00024). An anchor that is no
-  // longer on the board (deleted element, emptied context) frames nothing.
+  // Isolate ("focus mode"): keep only the anchor element's N-hop neighbourhood
+  // within the Context Scope; otherwise the scope's slice, or null (show everything
+  // the types allow). The anchor is pinned when Isolate is switched on, so selecting
+  // another element inside the view reads it without re-framing the view
+  // (issue-00024). An anchor no longer on the board, or outside the scope, frames
+  // nothing beyond the scope.
   const anchor = isolate.active ? isolate.anchor : null;
+  const anchorShown =
+    !!anchor && nodes.some((n) => n.id === anchor) && (!scopeSlice || scopeSlice.nodeIds.has(anchor));
   const isoNodeIds = useMemo(() => {
-    // A walkthrough keeps the whole timeline plus the Current Step's Reading Scope,
-    // and takes the same relayout: the vacated columns and bands have to be
-    // reclaimed, or the slice is left scattered across the space the hidden
-    // elements used to hold (issue-00032). Every event survives, so the columns
-    // come from the same set of orders on every step and the spine cannot drift.
+    // A walkthrough keeps its steps plus the Current Step's Reading Scope, and takes
+    // the same relayout: the vacated columns and bands have to be reclaimed, or the
+    // slice is left scattered across the space the hidden elements used to hold
+    // (issue-00032). Every step survives, so the columns come from the same set of
+    // orders on every step and the spine cannot drift.
     if (walkScope) return new Set([...eventIds, ...walkScope.nodeIds]);
-    if (!anchor) return null;
-    if (anchor.kind === "context") {
-      const ids = computeContextNeighborhood(anchor.id, nodes, edges);
-      return ids.size > 0 ? ids : null;
+    if (anchor && anchorShown) {
+      return computeNeighborhood(anchor, scopedEdges, {
+        depth: isolate.depth,
+        direction: isolate.direction,
+      }).nodeIds;
     }
-    return nodes.some((n) => n.id === anchor.id)
-      ? computeNeighborhood(anchor.id, edges, {
-          depth: isolate.depth,
-          direction: isolate.direction,
-        }).nodeIds
-      : null;
-  }, [walkScope, eventIds, anchor, isolate.depth, isolate.direction, nodes, edges]);
+    return scopeSlice?.nodeIds ?? null;
+  }, [walkScope, eventIds, anchor, anchorShown, isolate.depth, isolate.direction, scopedEdges, scopeSlice]);
+  // Only element Isolate turns selection dimming off: everything it keeps is the
+  // reading already. Inside a Context Scope a selection still lights its slice.
+  const isolating = !walkScope && !!anchor && anchorShown;
 
   // Edge-hover tracing works on any edge in the neutral state, but inside a
   // committed scope (focused Bounded Context / selected element) only on edges
@@ -505,7 +513,7 @@ function Canvas() {
   // a live hover on another edge still previews on top (us-00025-FR-3).
   // While isolating, the scope is the whole neighbourhood — everything rendered is
   // inside it — so any of its edges traces, not just the anchor's own (issue-00023).
-  const committed = !!(focusedContext || selectedId) && !isoNodeIds;
+  const committed = !!selectedId && !isolating;
   const candidateEdgeId = hoveredEdgeId ?? selectedEdgeId;
   const activeHoveredEdgeId =
     candidateEdgeId && (!committed || focus.edgeIds.has(candidateEdgeId)) ? candidateEdgeId : null;
@@ -564,7 +572,7 @@ function Canvas() {
   // the irrelevant nodes, so everything left stays full opacity. A walkthrough is
   // the exception: it keeps the whole timeline as *context* rather than as scope, so
   // the events outside the Current Step's Reading Scope still have to dim.
-  const dimActive = focus.active && (!isoNodeIds || !!walkScope);
+  const dimActive = focus.active && !isolating;
 
   // Hovering an edge dims every node except that edge's two endpoints, so a
   // single connection reads as just "source → target". Otherwise the focus
@@ -610,6 +618,17 @@ function Canvas() {
       `${dimmed} .react-flow__handle{visibility:hidden}`
     );
   }, [brightNodeIds, visitedIds]);
+
+  // The far side of each seam of a Context Scope is kept so the relation reads, but
+  // it lies outside the scope, so it is drawn muted whatever else is lit
+  // (decision-00023). Same muted colours as dimming, never opacity (issue-00029).
+  const farCss = useMemo(() => {
+    if (!scopeSlice || scopeSlice.farIds.size === 0) return "";
+    const far = [...scopeSlice.farIds]
+      .map((id) => `.react-flow__node[data-id="${cssId(id)}"] .es-sticky`)
+      .join(",");
+    return `${far}{background:${MUTED_FILL}!important;color:${MUTED_TEXT}!important;border-left-color:${MUTED_TINT}!important}`;
+  }, [scopeSlice]);
 
   // The Step Ring replaces the selection outline on the current event, so the step
   // reads as one mark instead of two stacked frames. The halo restarts on every
@@ -727,9 +746,16 @@ function Canvas() {
   // Refit the view when isolate frames a subset (or clears back to the board).
   // `maxZoom` keeps a small neighbourhood from being blown up oversized when its
   // compact box is scaled to the viewport (issue-00021).
-  const isoKey = isoNodeIds
-    ? `${anchor?.kind}:${anchor?.id}|${isolate.direction}|${isolate.depth}`
-    : "off";
+  // The Context Scope is part of the view's identity: changing it refits the camera,
+  // and a walkthrough's own framing (walkthrough.tsx) is left alone.
+  const isoKey = walkScope
+    ? "walk"
+    : isolating
+      ? `iso:${contextScope.join(",")}|${anchor}|${isolate.direction}|${isolate.depth}`
+      : scopeSlice
+        ? `scope:${contextScope.join(",")}`
+        : "off";
+  const prevKeyRef = useRef(isoKey);
 
   // Where the camera goes when Isolate is left. The modeller wants the element they
   // were just reading, which is the last one they selected inside the view — the
@@ -746,24 +772,27 @@ function Canvas() {
   // still has to read what this effect recorded.
   const openRef = useRef(false);
   useEffect(() => {
-    if (!isoNodeIds || !anchor) {
+    if (!isolating || !anchor) {
       openRef.current = false;
       return;
     }
     if (!openRef.current || exitRef.current?.key !== isoKey) {
-      // An element anchor frames itself; a context anchor frames the slice it kept.
-      const ids = anchor.kind === "context" ? [...isoNodeIds] : [anchor.id];
-      exitRef.current = { key: isoKey, ids, selection: null };
+      exitRef.current = { key: isoKey, ids: [anchor], selection: null };
     }
     openRef.current = true;
-    if (selectedId && selectedId !== anchor.id) exitRef.current.selection = selectedId;
-  }, [isoNodeIds, anchor, isoKey, selectedId]);
+    if (selectedId && selectedId !== anchor) exitRef.current.selection = selectedId;
+  }, [isolating, anchor, isoKey, selectedId]);
 
   useEffect(() => {
+    const left = prevKeyRef.current.startsWith("iso:") && !isoKey.startsWith("iso:");
+    prevKeyRef.current = isoKey;
+    // A walkthrough frames each step itself (walkthrough.tsx).
+    if (isoKey === "walk") return;
     const t = setTimeout(() => {
-      // On leaving isolate, recenter on what was being read — else on the anchor's
-      // slice; if none of it is on the board any more, fit the board as before.
-      const s = isoKey === "off" ? exitRef.current : null;
+      // On leaving isolate, recenter on what was being read — else on the anchor;
+      // if neither is on the board any more, fit what the board shows: the Context
+      // Scope's slice, or the whole board.
+      const s = left ? exitRef.current : null;
       const ids = s
         ? s.selection && getNode(s.selection)
           ? [s.selection]
@@ -829,7 +858,7 @@ function Canvas() {
         >
           {/* Tier A/C dimming and the walkthrough's step marking, as one rule
               rather than per-element props. */}
-          {(dimCss || dimEdgeCss || stepCss) && <style>{dimCss + dimEdgeCss + stepCss}</style>}
+          {(dimCss || dimEdgeCss || farCss || stepCss) && <style>{dimCss + dimEdgeCss + farCss + stepCss}</style>}
           {compareActive ? (
             <CompareDiffView />
           ) : contextMapOpen ? (
@@ -875,7 +904,6 @@ function Canvas() {
               setSelected(null);
               setSelectedEdge(null);
               setHovered(null);
-              setFocusedContext(null);
               // The clearing click also leaves Isolate — the anchor is pinned, so
               // otherwise nothing would take the view back to the whole board
               // (issue-00024). The camera then recenters on that anchor.

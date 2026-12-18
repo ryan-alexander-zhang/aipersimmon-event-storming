@@ -8,6 +8,8 @@ parent: spec-00005-narrative-walkthrough
 
 # User Story: the walkthrough's own reading scope
 
+> **Superseded in part by [decision-00023](../decision/decision-00023-context-scope-replaces-focus-and-composes-with-the-walkthrough.md):** within a Context Scope the walk keeps only the scope's events, and starting it keeps the scope (FR-1, FR-5).
+
 As a Modeler,
 I want the whole Domain Event timeline to stay on screen while the step I am on
 shows only its own slice,

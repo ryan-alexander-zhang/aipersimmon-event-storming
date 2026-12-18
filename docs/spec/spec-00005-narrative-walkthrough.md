@@ -8,6 +8,8 @@ parent: prd-00002-complex-business-analysis
 
 # Spec: narrative walkthrough
 
+> **Superseded in part by [decision-00023](../decision/decision-00023-context-scope-replaces-focus-and-composes-with-the-walkthrough.md):** the walkthrough runs inside the Context Scope, which starting it keeps.
+
 > The shippable capability: **walk the Domain Event timeline** forward and
 > backward, highlighting the current event's slice, to validate the flow by
 > telling its story. Delivers

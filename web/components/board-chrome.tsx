@@ -1,7 +1,7 @@
 "use client";
 
 import { useViewport } from "@xyflow/react";
-import { Check, Crosshair, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { Check, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { SUBDOMAIN_TYPES } from "@/lib/dsl/schema";
@@ -64,9 +64,8 @@ export function BoardChrome({
   const setContextBigBallOfMud = useESStore((s) => s.setContextBigBallOfMud);
   const removeContext = useESStore((s) => s.removeContext);
   const setSelected = useESStore((s) => s.setSelected);
-  const focusedContext = useESStore((s) => s.focusedContext);
-  const setFocusedContext = useESStore((s) => s.setFocusedContext);
-  const isolateContext = useESStore((s) => s.isolateContext);
+  const contextScope = useESStore((s) => s.contextScope);
+  const selectContext = useESStore((s) => s.selectContext);
 
   // Progressive disclosure: the open `⋯` menu (id + the trigger's screen anchor,
   // so the menu can portal out of the header's horizontal scroll container and
@@ -141,7 +140,7 @@ export function BoardChrome({
               .sort((a, b) => a.order - b.order)
               .map((c) => {
                 const tint = contextTint(c.id);
-                const focused = focusedContext === c.id;
+                const focused = contextScope.includes(c.id);
                 const badge = c.subdomain?.type ? SUBDOMAIN_STYLE[c.subdomain.type] : null;
                 return (
                   <div key={c.id} className="relative shrink-0">
@@ -174,9 +173,12 @@ export function BoardChrome({
                         <button
                           type="button"
                           className="max-w-[128px] truncate text-xs font-semibold text-zinc-700 outline-none hover:text-zinc-900"
-                          onClick={() => setFocusedContext(c.id)}
+                          // The Context Scope (decision-00023): a click reads this context
+                          // alone, Cmd/Shift-click adds or removes it.
+                          onClick={(e) => selectContext(c.id, e.metaKey || e.shiftKey)}
                           onDoubleClick={() => setEditingId(c.id)}
-                          title="Click to focus this context · double-click to rename"
+                          aria-pressed={focused}
+                          title="Click to read this context alone · Cmd/Shift-click to add or remove it · double-click to rename"
                         >
                           {nameOf.get(c.id) ?? c.name}
                         </button>
@@ -261,19 +263,6 @@ export function BoardChrome({
                     }}
                   >
                     <Pencil size={13} /> Rename
-                  </button>
-                  {/* Isolate the whole context: unlike Bounded Context Focus (which
-                      the chip body toggles, and which only dims), this hides the rest
-                      and relayouts the slice as its own compact board. */}
-                  <button
-                    type="button"
-                    className={MENU_ITEM}
-                    onClick={() => {
-                      isolateContext(menuCtx.id);
-                      setMenu(null);
-                    }}
-                  >
-                    <Crosshair size={13} /> Isolate this context
                   </button>
                   {/* Why the context exists, in one sentence (decision-00018).
                       An empty answer clears it; Cancel keeps it. */}

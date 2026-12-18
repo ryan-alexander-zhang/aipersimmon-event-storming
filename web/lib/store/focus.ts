@@ -71,54 +71,33 @@ export function computeNeighborhood(
   return { nodeIds, edgeIds };
 }
 
-/** The Bounded Context's slice as an induced subgraph, for isolating a whole
- *  context: its members plus every element directly related to one of them. That
- *  pulls in the context's own and Ungrouped supporting elements *and* the element
- *  on the far side of a seam, so a cross-context relation still reads as a
- *  relation instead of vanishing with its endpoint. */
-export function computeContextNeighborhood(
-  contextId: string | null | undefined,
+/** The Context Scope's slice (decision-00023): what the board keeps while some
+ *  contexts are selected, or null for an empty scope (the whole board). `nodeIds` =
+ *  every member of a selected context plus every element directly related to one,
+ *  so a member's Ungrouped support stays, and so does the element on the far side
+ *  of a seam — a cross-context relation still reads as a relation. `farIds` = those
+ *  far-side elements: in a context outside the scope, kept but drawn muted. */
+export function computeContextScope(
+  contextIds: readonly string[],
   nodes: ESNode[],
   edges: ESEdge[],
-): Set<string> {
-  const ids = new Set<string>();
-  if (!contextId) return ids;
-  const members = nodes.filter((n) => n.data.context === contextId).map((n) => n.id);
-  for (const id of members) ids.add(id);
-  const memberSet = new Set(members);
-  for (const e of edges) {
-    if (memberSet.has(e.source)) ids.add(e.target);
-    if (memberSet.has(e.target)) ids.add(e.source);
-  }
-  return ids;
-}
-
-/** Bounded Context Focus (spec-00010): the same dim-others emphasis at context
- *  granularity. `nodeIds` = the context's member nodes plus their edge neighbours
- *  that are not in a *different* context (the slice's own/Ungrouped supporting
- *  elements). `edgeIds` = every edge incident to a member, so a relation to
- *  another context (a seam) is highlighted while that other context stays dimmed.
- *  An empty context is still active — everything else dims. */
-export function computeContextFocus(
-  contextId: string | null | undefined,
-  nodes: ESNode[],
-  edges: ESEdge[],
-): FocusSet {
-  if (!contextId) return EMPTY;
-  const ctxOf = new Map(nodes.map((n) => [n.id, n.data.context]));
-  const members = new Set(nodes.filter((n) => n.data.context === contextId).map((n) => n.id));
+): { nodeIds: Set<string>; farIds: Set<string> } | null {
+  if (contextIds.length === 0) return null;
+  const scope = new Set(contextIds);
+  const contextOf = new Map(nodes.map((n) => [n.id, n.data.context]));
+  const members = new Set(
+    nodes.filter((n) => n.data.context !== undefined && scope.has(n.data.context)).map((n) => n.id),
+  );
   const nodeIds = new Set(members);
-  const edgeIds = new Set<string>();
+  const farIds = new Set<string>();
   for (const e of edges) {
-    const sMember = members.has(e.source);
-    const tMember = members.has(e.target);
-    if (!sMember && !tMember) continue;
-    edgeIds.add(e.id);
-    const neighbour = sMember ? e.target : e.source;
-    const nctx = ctxOf.get(neighbour);
-    if (nctx === undefined || nctx === contextId) nodeIds.add(neighbour);
+    const s = members.has(e.source);
+    if (s === members.has(e.target)) continue;
+    const other = s ? e.target : e.source;
+    nodeIds.add(other);
+    if (contextOf.get(other) !== undefined) farIds.add(other);
   }
-  return { active: true, nodeIds, edgeIds };
+  return { nodeIds, farIds };
 }
 
 /** The focused node plus its direct neighbours, and the edges incident to it. */

@@ -1,0 +1,19 @@
+{
+  "version": "5.2",
+  "meta": { "name": "Context map scope", "level": "big-picture", "createdAt": "2026-12-18T00:00:00Z" },
+  "contexts": [
+    { "id": "ord", "name": "Ordering", "order": 0 },
+    { "id": "pay", "name": "Payment", "order": 1 },
+    { "id": "shp", "name": "Shipping", "order": 2 },
+    { "id": "inv", "name": "Invoicing", "order": 3 },
+    { "id": "cat", "name": "Catalog", "order": 4 }
+  ],
+  "contextRelationships": [
+    { "id": "cr1", "source": "ord", "target": "pay", "type": "customerSupplier" },
+    { "id": "cr2", "source": "shp", "target": "inv", "type": "customerSupplier" }
+  ],
+  "nodes": [
+    { "id": "e1", "type": "domainEvent", "label": "Order Placed", "context": "ord", "order": 0, "properties": {} }
+  ],
+  "edges": []
+}

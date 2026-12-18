@@ -8,6 +8,8 @@ parent: spec-00001-mvp-editor
 
 # Design: board readability at scale
 
+> **Superseded in part by [decision-00023](../decision/decision-00023-context-scope-replaces-focus-and-composes-with-the-walkthrough.md):** Bounded Context Focus and the context anchor of Isolate are replaced by the Context Scope.
+
 How the board stays legible as the model grows (many nodes, many cross-context
 relations). Builds on [design-00002](design-00002-structured-board.md) (the
 deterministic banded layout) and does not change the DSL or the layout math.

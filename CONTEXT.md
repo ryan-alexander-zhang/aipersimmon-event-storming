@@ -176,30 +176,26 @@ collected in a single soft group on the board and can be assigned to a context
 later — context membership is optional.
 _Avoid_: orphan, unassigned, none.
 
-**Bounded Context Focus**:
-A transient view that emphasises one Bounded Context: selecting it keeps that
-context's slice (its members and their connected supporting elements) vivid while
-the rest of the board dims, with any relation to another context (a seam) kept
-highlighted. It dims, never hides — distinct from a filter (which hides elements)
-and the Walkthrough (which steps through events). One focus, rendered per surface:
-on the Context Map the same focused context keeps itself, the contexts one
-relationship away and those relationships vivid while the other contexts dim.
-_Avoid_: isolate, spotlight, filter.
+**Context Scope**:
+The set of Bounded Contexts the board is read through, empty for the whole board.
+While it holds contexts, the board keeps only their members, the Ungrouped
+elements directly related to them and the element on the far side of each seam,
+drawn muted; it hides the rest and lays the survivors out as their own compact
+board. Chosen by clicking contexts, on the board or on the Context Map, which
+hides nothing (decision-00023). Isolate and the Walkthrough both read inside it.
+_Avoid_: focus, bounded context focus, spotlight, filter.
 
 **Isolate**:
-A transient view that keeps only its **anchor**'s slice and **hides** everything
-else, laying the survivors out as their own compact board so the space the hidden
-elements vacated is reclaimed. The anchor is either an **element** — its slice is
-everything reachable within a chosen number of hops, upstream, downstream, or both
-— or a whole **Bounded Context**, whose slice is its members plus every element
-directly related to one of them, so a relation to another context (a seam) keeps
-the element on its far side and still reads as a relation. The anchor is pinned:
-selecting another element inside the view reads that element without re-framing
-the view. Distinct from **Bounded Context Focus** (which dims rather than hides and
-never moves anything, even when both are anchored on the same context), from a
-filter (which hides by attribute, not by reachability), and from the Walkthrough's
-**Reading Scope** — that is the Walkthrough's own, keeps the whole Timeline, and
-never touches this anchor; the two modes are never on the board together.
+A transient view that keeps only its **anchor** element's slice — everything
+reachable within a chosen number of hops, upstream, downstream, or both, inside
+the **Context Scope** — and **hides** everything else, laying the survivors out as
+their own compact board so the space the hidden elements vacated is reclaimed.
+The anchor is pinned: selecting another element inside the view reads that
+element without re-framing the view. Distinct from the **Context Scope** (which
+keeps whole contexts), from a filter (which hides by attribute, not by
+reachability), and from the Walkthrough's **Reading Scope** — that is the
+Walkthrough's own and never touches this anchor; the two are never on the board
+together.
 _Avoid_: focus mode, drill-down, neighbourhood filter.
 
 **Timeline**:
@@ -222,9 +218,9 @@ _Avoid_: current slide, active event, cursor (for the event itself), past/future
 
 **Reading Scope**:
 How much of the board a Walkthrough shows around its Current Step, in relation hops
-in either direction — one hop is the step's own slice. Every Domain Event is kept
-whatever the scope, so the Timeline never leaves the board; everything else outside
-the scope is hidden. It walks relations, not the Timeline, so an ordered neighbour
+in either direction — one hop is the step's own slice. Every step of the walk is
+kept whatever the hops — the whole Timeline, or the Context Scope's own Domain
+Events — so the story never leaves the board; everything else outside it is hidden. It walks relations, not the Timeline, so an ordered neighbour
 with no relation to the Current Step never enters it. The Walkthrough's own — it
 neither reads nor moves Isolate's anchor.
 _Avoid_: depth, radius, zoom, isolate depth.

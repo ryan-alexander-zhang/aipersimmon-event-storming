@@ -4,7 +4,7 @@ import type { Model } from "@/lib/dsl/schema";
 import { exportJSON } from "@/lib/dsl/serialize";
 import { BAND_H } from "@/lib/layout/layout";
 import type { ProjectRecord } from "./projects";
-import { createESStore, type ESState, WALK_SCOPE_MAX } from "./store";
+import { createESStore, type ESState, WALK_SCOPE_MAX, walkSteps } from "./store";
 import { gapOrder, slotOrders } from "./timeline";
 
 let store: StoreApi<ESState>;
@@ -423,40 +423,24 @@ describe("store v2 (RT3)", () => {
     const b = get().addNode("domainEvent", ctx);
     get().setSelected(a);
     get().toggleIsolate();
-    expect(get().isolate.anchor).toEqual({ kind: "element", id: a });
+    expect(get().isolate.anchor).toEqual(a);
 
     // selecting another element (or clearing the selection) leaves the frame alone
     get().setSelected(b);
-    expect(get().isolate.anchor).toEqual({ kind: "element", id: a });
+    expect(get().isolate.anchor).toEqual(a);
     get().setSelected(null);
-    expect(get().isolate.anchor).toEqual({ kind: "element", id: a });
+    expect(get().isolate.anchor).toEqual(a);
     // direction/depth re-frame the same anchor
     get().setIsolateDepth(3);
-    expect(get().isolate.anchor).toEqual({ kind: "element", id: a });
+    expect(get().isolate.anchor).toEqual(a);
 
     // switching off releases the anchor; switching on again pins what is selected now
     get().toggleIsolate();
     expect(get().isolate).toMatchObject({ active: false, anchor: null });
     get().setSelected(b);
     get().toggleIsolate();
-    expect(get().isolate.anchor).toEqual({ kind: "element", id: b });
+    expect(get().isolate.anchor).toEqual(b);
     get().clear();
-    expect(get().isolate).toMatchObject({ active: false, anchor: null });
-  });
-
-  it("anchors isolate on a whole Bounded Context, and releases it on toggle off", () => {
-    const ctx = get().addContext("Ordering");
-    const ev = get().addNode("domainEvent", ctx);
-    get().setSelected(ev);
-    get().isolateContext(ctx);
-    expect(get().isolate).toMatchObject({ active: true, anchor: { kind: "context", id: ctx } });
-    // the selection is left alone — it is not what the view is framed on
-    expect(get().selectedId).toBe(ev);
-    // isolating another context re-frames without going through off
-    const other = get().addContext("Payment");
-    get().isolateContext(other);
-    expect(get().isolate.anchor).toEqual({ kind: "context", id: other });
-    get().toggleIsolate();
     expect(get().isolate).toMatchObject({ active: false, anchor: null });
   });
 
@@ -514,16 +498,47 @@ describe("store v2 (RT3)", () => {
     expect(JSON.stringify(get().nodes)).toBe(before); // model unchanged (AC-5.1)
   });
 
-  it("starting a walkthrough leaves isolate [issue-00031, us-00029-AC-5.1]", () => {
+  it("starting a walkthrough leaves element isolate and keeps the context scope [issue-00031, us-00029-AC-5.1, decision-00023]", () => {
     const ctx = get().addContext("c");
     const e0 = get().addNode("domainEvent", ctx);
     get().setSelected(e0);
     get().toggleIsolate();
-    expect(get().isolate).toMatchObject({ active: true, anchor: { kind: "element", id: e0 } });
+    expect(get().isolate).toMatchObject({ active: true, anchor: e0 });
 
+    get().selectContext(ctx, false);
     get().startWalkthrough();
     expect(get().isolate).toMatchObject({ active: false, anchor: null });
     expect(get().isolate.depth).toBe(2); // the preference itself is kept
+    expect(get().contextScope).toEqual([ctx]);
+  });
+
+  it("walks only the context scope's events, and restarts when the scope changes [plan-00029-AC-6, AC-7]", () => {
+    const a = get().addContext("A");
+    const b = get().addContext("B");
+    const a0 = get().addNode("domainEvent", a);
+    const b0 = get().addNode("domainEvent", b);
+    const a1 = get().addNode("domainEvent", a);
+    const all = walkSteps(get().nodes, []);
+    expect(all).toHaveLength(3); // an empty scope walks every event
+    expect(walkSteps(get().nodes, [a])).toEqual(all.filter((id) => id !== b0));
+    expect(walkSteps(get().nodes, [b], [a0, b0, a1])).toEqual([b0]); // a scenario too
+
+    get().selectContext(a, false);
+    get().startWalkthrough();
+    expect(get().selectedId).toBe(walkSteps(get().nodes, [a])[0]);
+    get().walkStep(1);
+    expect(get().walk.index).toBe(1);
+    get().walkStep(1); // clamped to the scope's two steps
+    expect(get().walk.index).toBe(1);
+
+    get().selectContext(b, true); // the scope grows: start again
+    expect(get().walk.index).toBe(0);
+    expect(get().selectedId).toBe(all[0]);
+    get().clearContextScope();
+    expect(get().walk).toMatchObject({ active: true, index: 0 });
+    get().stopWalkthrough();
+    get().selectContext(a, false); // not walking: nothing to restart
+    expect(get().walk.active).toBe(false);
   });
 
   it("carries its own reading scope, clamped [us-00029-AC-4.1]", () => {
@@ -856,66 +871,62 @@ describe("discovery mode [spec-00002]", () => {
   });
 });
 
-describe("bounded context focus [spec-00010]", () => {
-  it("focuses a context and toggles it off when re-selected [us-00024-FR-1/FR-2]", () => {
+describe("context scope [decision-00023]", () => {
+  it("a click reads one context, another click replaces it, clicking it again clears [plan-00029-AC-2]", () => {
     const a = get().addContext("A");
     const b = get().addContext("B");
-    get().setFocusedContext(a);
-    expect(get().focusedContext).toBe(a);
-    // single-select: focusing another replaces
-    get().setFocusedContext(b);
-    expect(get().focusedContext).toBe(b);
-    // re-selecting the focused one clears (toggle)
-    get().setFocusedContext(b);
-    expect(get().focusedContext).toBe(null);
+    get().selectContext(a, false);
+    expect(get().contextScope).toEqual([a]);
+    get().selectContext(b, false);
+    expect(get().contextScope).toEqual([b]);
+    get().selectContext(b, false);
+    expect(get().contextScope).toEqual([]);
   });
 
-  it("clears focus when passed null [us-00024-FR-3]", () => {
-    const a = get().addContext("A");
-    get().setFocusedContext(a);
-    get().setFocusedContext(null);
-    expect(get().focusedContext).toBe(null);
-  });
-
-  it("clears focus when the focused context is removed", () => {
-    const a = get().addContext("A");
-    get().setFocusedContext(a);
-    get().removeContext(a);
-    expect(get().focusedContext).toBe(null);
-  });
-
-  it("keeps focus when a different context is removed", () => {
+  it("Cmd/Shift-click adds a context and removes it again [AC-3]", () => {
     const a = get().addContext("A");
     const b = get().addContext("B");
-    get().setFocusedContext(a);
+    get().selectContext(a, false);
+    get().selectContext(b, true);
+    expect(get().contextScope).toEqual([a, b]);
+    get().selectContext(a, true);
+    expect(get().contextScope).toEqual([b]);
+    // a plain click on one of several makes it the only one
+    get().selectContext(a, true);
+    get().selectContext(a, false);
+    expect(get().contextScope).toEqual([a]);
+    get().clearContextScope();
+    expect(get().contextScope).toEqual([]);
+  });
+
+  it("drops a removed context and empties on setModel and clear [AC-9]", () => {
+    const a = get().addContext("A");
+    const b = get().addContext("B");
+    get().selectContext(a, false);
+    get().selectContext(b, true);
     get().removeContext(b);
-    expect(get().focusedContext).toBe(a);
-  });
-
-  it("resets focus on setModel and clear", () => {
-    const a = get().addContext("A");
-    get().setFocusedContext(a);
+    expect(get().contextScope).toEqual([a]);
     get().setModel({ nodes: [], edges: [], contexts: [] });
-    expect(get().focusedContext).toBe(null);
-    const b = get().addContext("B");
-    get().setFocusedContext(b);
+    expect(get().contextScope).toEqual([]);
+    const c = get().addContext("C");
+    get().selectContext(c, false);
     get().clear();
-    expect(get().focusedContext).toBe(null);
+    expect(get().contextScope).toEqual([]);
   });
 
-  it("focus is view-only — never written to the exported DSL [spec-00010-XAC-1.1]", () => {
+  it("is view-only — never written to the exported DSL", () => {
     const a = get().addContext("A");
     get().addNode("domainEvent", a);
-    get().setFocusedContext(a);
+    get().selectContext(a, false);
     const json = exportJSON(get().nodes, get().edges, get().contexts, {
       name: "t",
       createdAt: "t",
       level: "design",
     });
-    expect(json).not.toContain("focusedContext");
-    expect(json).not.toContain("focused");
+    expect(json).not.toContain("contextScope");
   });
 });
+
 
 describe("search + filter view state [spec-00006]", () => {
   it("sets the search query without touching the model [us-00018-FR-1]", () => {
@@ -1092,13 +1103,13 @@ describe("the active Project [spec-00012]", () => {
 
   it("resets view-only state when a Project becomes active [spec-00012-XAC-2.1]", () => {
     get().openProject(record());
-    get().setFocusedContext("ord");
+    get().selectContext("ord", false);
     get().startWalkthrough();
     get().toggleVersions();
     expect(get().walk.active).toBe(true);
     get().openProject(record({ id: "p2", name: "Payment" }));
     expect(get().walk.active).toBe(false);
-    expect(get().focusedContext).toBeNull();
+    expect(get().contextScope).toEqual([]);
     expect(get().versionsOpen).toBe(false);
   });
 

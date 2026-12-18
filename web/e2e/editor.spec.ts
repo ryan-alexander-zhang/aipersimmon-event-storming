@@ -1569,7 +1569,7 @@ test("a deleted Project stays gone, and its sibling does not [us-00030-AC-6.1]",
 // itself mutes by colour instead — see `stickyDimmed` (issue-00029).
 const DIM = "0.15";
 
-test("focuses a context: its slice stays vivid while other contexts dim, and clears [us-00024-AC-1.1/2.1/3.1]", async ({
+test("a context click keeps only its slice; Cmd/Shift-click adds; the toolbar and Esc clear it [plan-00029-AC-1/2/3/4/10]", async ({
   page,
 }) => {
   await openBoard(page);
@@ -1580,35 +1580,55 @@ test("focuses a context: its slice stays vivid while other contexts dim, and cle
   await page.getByLabel("Label", { exact: true }).fill("Alpha");
   await addBtns.nth(1).click(); // event in Context 2
   await page.getByLabel("Label", { exact: true }).fill("Bravo");
-  // deselect the just-added event so selection-dimming doesn't confound the
-  // baseline — focus assertions below then isolate Bounded Context Focus.
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
 
   const alpha = nodes(page, "domainEvent").filter({ hasText: "Alpha" });
   const bravo = nodes(page, "domainEvent").filter({ hasText: "Bravo" });
-  const focus = (n: number) =>
-    page.getByRole("button", { name: `Context ${n}`, exact: true }).click();
+  const chip = (n: number) => page.getByRole("button", { name: `Context ${n}`, exact: true });
+  const scope = page.getByTestId("context-scope");
 
-  // focus Context 1 → Alpha vivid, Bravo dimmed (AC-1.1)
-  await focus(1);
+  // a click reads that context alone: the other is hidden, not dimmed (AC-1)
+  await chip(1).click();
+  await expect(bravo).toHaveCount(0);
+  await expect(alpha).toHaveCount(1);
   await expectDimmed(alpha, false);
-  await expectDimmed(bravo, true);
+  await expect(chip(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(scope).toHaveText("Context 1");
 
-  // focus Context 2 → single-select swaps the emphasis (AC-2.1)
-  await focus(2);
-  await expectDimmed(alpha, true);
-  await expectDimmed(bravo, false);
+  // another click swaps it; clicking the only one again shows the whole board (AC-2)
+  await chip(2).click();
+  await expect(alpha).toHaveCount(0);
+  await expect(bravo).toHaveCount(1);
+  await chip(2).click();
+  await expect(alpha).toHaveCount(1);
+  await expect(bravo).toHaveCount(1);
+  await expect(scope).toHaveCount(0);
 
-  // re-clicking the focused context clears (toggle) (AC-3.1)
-  await focus(2);
-  await expectDimmed(alpha, false);
-  await expectDimmed(bravo, false);
+  // Shift-click adds and removes (AC-3)
+  await chip(1).click();
+  await chip(2).click({ modifiers: ["Shift"] });
+  await expect(alpha).toHaveCount(1);
+  await expect(bravo).toHaveCount(1);
+  await expect(scope).toHaveText("Context 1, Context 2");
+  await chip(1).click({ modifiers: ["Shift"] });
+  await expect(alpha).toHaveCount(0);
+  await expect(scope).toHaveText("Context 2");
 
-  // Esc also clears focus (AC-3.1)
-  await focus(1);
-  await expectDimmed(bravo, true);
+  // a click on empty board keeps the scope; Esc clears it (AC-4)
+  await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
+  await expect(alpha).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expectDimmed(bravo, false);
+  await expect(alpha).toHaveCount(1);
+
+  // so does the toolbar's clear button (AC-4)
+  await chip(1).click();
+  await expect(bravo).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear context scope" }).click();
+  await expect(bravo).toHaveCount(1);
+
+  // the chip menu no longer isolates a context, and nothing dims a context (AC-10)
+  await page.getByRole("button", { name: "Context options" }).first().click();
+  await expect(page.getByRole("button", { name: "Isolate this context" })).toHaveCount(0);
 });
 
 test("a resting relationship label stays under the contexts it crosses [issue-00035]", async ({
@@ -1650,7 +1670,7 @@ test("a resting relationship label stays under the contexts it crosses [issue-00
   expect(above(await stack(), "label", "node")).toBe(true);
 });
 
-test("the Context Map reads like the board: clicking a context focuses it, dims the unrelated ones, and clears [design-00003, spec-00010]", async ({
+test("the Context Map selects the board's context scope, hiding nothing on the map itself [plan-00029-AC-8, design-00003]", async ({
   page,
 }) => {
   await openBoard(page);
@@ -1672,34 +1692,67 @@ test("the Context Map reads like the board: clicking a context focuses it, dims 
   await expect(flowing).toHaveCount(0);
 
   // click Ordering → it and its one-relationship-away neighbour stay vivid, the
-  // unrelated context dims, and the relationship flows
+  // unrelated context dims, and the relationship flows; nothing is hidden
   await ordering.click();
+  await expect(page.getByTestId("context-node")).toHaveCount(3);
   await expect(ordering).toHaveCSS("opacity", "1");
   await expect(payment).toHaveCSS("opacity", "1");
   await expect(shipping).toHaveCSS("opacity", DIM);
   await expect(flowing).toHaveCount(1);
+  await expect(page.getByTestId("context-scope")).toHaveText("Ordering");
 
-  // the committed focus is sticky: hovering another context does not steal it
+  // the selection is sticky: hovering another context does not steal it, and a
+  // click on empty map keeps it
   await shipping.hover();
   await expect(shipping).toHaveCSS("opacity", DIM);
+  await pane.click({ position: { x: 20, y: 20 } });
+  await expect(shipping).toHaveCSS("opacity", DIM);
 
-  // re-clicking the focused context clears (toggle); with the pointer moved off
-  // the node, nothing is emphasised any more (clearing returns to hover preview)
+  // Shift-click adds Shipping to the scope
+  await shipping.click({ modifiers: ["Shift"] });
+  await expect(shipping).toHaveCSS("opacity", "1");
+  await expect(page.getByTestId("context-scope")).toHaveText("Ordering, Shipping");
+
+  // a plain click narrows the scope back to that one context; clicking it again clears
+  await ordering.click();
+  await expect(shipping).toHaveCSS("opacity", DIM);
   await ordering.click();
   await pane.hover({ position: { x: 20, y: 20 } });
   await expect(shipping).toHaveCSS("opacity", "1");
   await expect(flowing).toHaveCount(0);
 
-  // with nothing committed, a hover previews that context's neighbourhood
+  // with nothing selected, a hover previews that context's neighbourhood
   await shipping.hover();
   await expect(shipping).toHaveCSS("opacity", "1");
   await expect(ordering).toHaveCSS("opacity", DIM);
 
-  // empty-canvas click clears a committed focus
-  await ordering.click();
-  await expect(shipping).toHaveCSS("opacity", DIM);
-  await pane.click({ position: { x: 20, y: 20 } });
-  await expect(shipping).toHaveCSS("opacity", "1");
+  // the scope chosen here is the board's: back on the board only Shipping's slice is
+  // left, which holds no Domain Event of the fixture
+  await shipping.click();
+  await page.getByRole("button", { name: "Context Map" }).click();
+  await expect(nodes(page, "domainEvent")).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear context scope" }).click();
+  await expect(nodes(page, "domainEvent")).toHaveCount(1);
+});
+
+test("a scope of several contexts keeps each one's neighbours on the Context Map [plan-00029-AC-8]", async ({
+  page,
+}) => {
+  await openBoard(page);
+  await page.setInputFiles("input[type=file]", fixture("context-map-scope.json"));
+  await page.getByRole("button", { name: "Context Map" }).click();
+  await expect(page.getByTestId("context-node")).toHaveCount(5);
+  const ctx = (name: string) => page.locator(".react-flow__node").filter({ hasText: name });
+
+  // Ordering and Shipping together: each keeps its own one-hop neighbour and that
+  // relationship vivid; Catalog, related to neither, dims
+  await ctx("Ordering").click();
+  await ctx("Shipping").click({ modifiers: ["Shift"] });
+  for (const name of ["Ordering", "Payment", "Shipping", "Invoicing"]) {
+    await expect(ctx(name)).toHaveCSS("opacity", "1");
+  }
+  await expect(ctx("Catalog")).toHaveCSS("opacity", DIM);
+  await expect(page.locator(".react-flow__edge.animated")).toHaveCount(2);
 });
 
 test("the context header stays one fixed-height row as contexts scale [us-00024-AC-5.1]", async ({
@@ -2026,18 +2079,19 @@ const isolateAroundOrderPlaced = async (page: Page) => {
   await page.waitForTimeout(450); // let the isolate refit (300ms) settle before hit-testing
 };
 
-test("isolates a whole Bounded Context from its menu, keeping the far side of a seam [design-00003]", async ({
+test("a context scope keeps the far side of a seam muted, and element Isolate narrows inside it [plan-00029-AC-1/5]", async ({
   page,
 }) => {
   await openBoard(page);
   await page.setInputFiles("input[type=file]", fixture("model.json"));
   await page.getByRole("button", { name: "Design" }).click();
   const all = page.locator(".react-flow__node");
+  const node = (id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
   await expect(all).toHaveCount(8); // ord: a1 c1 ag1 e1 rm1 · pay: ex1 c2 e2
 
   // a seam: Ordering's Actor issues Payment's Command (manual cross-context link)
-  const ab = (await page.locator('.react-flow__node[data-id="a1"]').boundingBox())!;
-  const cb = (await page.locator('.react-flow__node[data-id="c2"]').boundingBox())!;
+  const ab = (await node("a1").boundingBox())!;
+  const cb = (await node("c2").boundingBox())!;
   await page.mouse.move(ab.x + ab.width / 2, ab.y + ab.height);
   await page.mouse.down();
   await page.mouse.move(cb.x + cb.width / 2, (ab.y + ab.height + cb.y) / 2, { steps: 8 });
@@ -2046,20 +2100,60 @@ test("isolates a whole Bounded Context from its menu, keeping the far side of a 
   await expect(edges(page)).toHaveCount(7);
 
   await page.locator(".react-flow__pane").click({ position: { x: 20, y: 300 } });
-  await page.getByRole("button", { name: "Context options" }).first().click(); // Ordering
-  await page.getByRole("button", { name: "Isolate this context" }).click();
+  // positions in flow coordinates, independent of the camera
+  const placed = () =>
+    page.locator(".react-flow__node").evaluateAll((els) =>
+      Object.fromEntries(els.map((el) => [el.getAttribute("data-id"), (el as HTMLElement).style.transform])),
+    );
+  const before = await placed();
+  await page.getByRole("button", { name: "Ordering", exact: true }).click();
   await page.waitForTimeout(500);
+  // the survivors are laid out as their own board, not left where they stood (AC-1)
+  const after = await placed();
+  expect(Object.keys(after).some((id) => after[id] !== before[id])).toBe(true);
 
-  // Ordering's five members plus c2 — the element on the far side of the seam, so
-  // the cross-context relation still reads as a relation
+  // Ordering's five members plus c2 — the far side of the seam, so the relation
+  // still reads as one — muted because it lies outside the scope
   await expect(all).toHaveCount(6);
-  await expect(page.locator('.react-flow__node[data-id="c2"]')).toHaveCount(1);
-  await expect(page.locator('.react-flow__node[data-id="e2"]')).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Exit Isolate" })).toBeVisible();
+  await expect(node("e2")).toHaveCount(0);
+  await expectDimmed(node("c2"), true);
+  await expectDimmed(node("e1"), false);
 
-  // Esc leaves it and the whole board comes back
+  // element Isolate narrows inside the scope: from the Actor downstream, c2 is
+  // reached across the seam, but e2 and ex1 behind it stay hidden (AC-5)
+  await node("a1").click();
+  await page.keyboard.press("i");
+  await expect(page.getByRole("button", { name: "Exit Isolate" })).toBeVisible();
+  await expect(node("c2")).toHaveCount(1);
+  await expect(node("ex1")).toHaveCount(0);
+  await expect(node("e2")).toHaveCount(0);
+  await expect(node("rm1")).toHaveCount(0); // three hops away at the default depth 2
+
+  // Esc leaves Isolate first and keeps the scope, then clears the scope
+  await page.keyboard.press("Escape");
+  await expect(all).toHaveCount(6);
   await page.keyboard.press("Escape");
   await expect(all).toHaveCount(8);
+});
+
+test("a walkthrough reads inside the context scope and restarts when it changes [plan-00029-AC-6/7]", async ({
+  page,
+}) => {
+  await openBoard(page);
+  await page.setInputFiles("input[type=file]", fixture("model.json"));
+  await page.getByRole("button", { name: "Design" }).click();
+  await page.getByRole("button", { name: "Payment", exact: true }).click();
+  await page.getByRole("button", { name: "Walk" }).click();
+  const wt = page.getByTestId("walkthrough");
+  await expect(wt).toContainText("1 / 1"); // only Payment's event, not the board's two
+  await expect(page.getByTestId("context-scope")).toHaveText("Payment"); // the scope stayed
+  await expect(page.locator('.react-flow__node[data-id="e1"]')).toHaveCount(0);
+
+  // widening the scope restarts the walk over both contexts' events
+  await page.getByRole("button", { name: "Ordering", exact: true }).click({ modifiers: ["Shift"] });
+  await expect(wt).toContainText("1 / 2");
+  await page.getByRole("button", { name: "Clear context scope" }).click();
+  await expect(wt).toContainText("1 / 2");
 });
 
 test("Isolate stays visible with nothing selected and exits with Esc [design-00003]", async ({

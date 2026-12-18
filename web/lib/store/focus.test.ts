@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  computeContextFocus,
-  computeContextNeighborhood,
-  computeFocus,
-  computeNeighborhood,
-  focusSource,
-} from "./focus";
+import { computeContextScope, computeFocus, computeNeighborhood, focusSource } from "./focus";
 import type { ESEdge, ESNode } from "./types";
 
 const edge = (id: string, source: string, target: string): ESEdge => ({
@@ -54,49 +48,6 @@ describe("computeFocus (RA2)", () => {
     const f = computeFocus("lonely", edges);
     expect(f.active).toBe(true);
     expect([...f.nodeIds]).toEqual(["lonely"]);
-    expect(f.edgeIds.size).toBe(0);
-  });
-});
-
-describe("computeContextFocus (spec-00010)", () => {
-  it("is inactive/empty when no context is given", () => {
-    for (const id of [null, undefined, ""]) {
-      const f = computeContextFocus(id, [node("a", "A")], []);
-      expect(f.active).toBe(false);
-      expect(f.nodeIds.size).toBe(0);
-      expect(f.edgeIds.size).toBe(0);
-    }
-  });
-
-  it("includes the context's members even with no edges", () => {
-    const nodes = [node("a1", "A"), node("a2", "A"), node("b1", "B")];
-    const f = computeContextFocus("A", nodes, []);
-    expect(f.active).toBe(true);
-    expect([...f.nodeIds].sort()).toEqual(["a1", "a2"]);
-    expect(f.edgeIds.size).toBe(0);
-  });
-
-  it("pulls in an Ungrouped supporting element and its edge", () => {
-    // cmd (Ungrouped) -> a1 (context A)
-    const nodes = [node("a1", "A"), node("cmd")];
-    const f = computeContextFocus("A", nodes, [edge("e1", "cmd", "a1")]);
-    expect([...f.nodeIds].sort()).toEqual(["a1", "cmd"]);
-    expect([...f.edgeIds]).toEqual(["e1"]);
-  });
-
-  it("keeps a cross-context seam edge on but leaves the other context's node dimmed", () => {
-    // a1 (A) -> b1 (B): seam edge is in the set, b1 is not
-    const nodes = [node("a1", "A"), node("b1", "B")];
-    const f = computeContextFocus("A", nodes, [edge("seam", "a1", "b1")]);
-    expect([...f.nodeIds]).toEqual(["a1"]);
-    expect([...f.edgeIds]).toEqual(["seam"]);
-    expect(f.nodeIds.has("b1")).toBe(false);
-  });
-
-  it("is active with empty sets for a context that has no members", () => {
-    const f = computeContextFocus("Z", [node("a1", "A")], []);
-    expect(f.active).toBe(true);
-    expect(f.nodeIds.size).toBe(0);
     expect(f.edgeIds.size).toBe(0);
   });
 });
@@ -151,14 +102,16 @@ describe("focusSource (RA3)", () => {
   });
 });
 
-describe("computeContextNeighborhood (context isolate)", () => {
-  // A: a1 -> a2, a1 -> u (Ungrouped support), a2 -> b1 (a seam into B); B: b1 -> b2
+describe("computeContextScope [decision-00023]", () => {
+  // A: a1 -> a2, a1 -> u (Ungrouped support), a2 -> b1 (a seam into B); B: b1 -> b2;
+  // C: c1, related to nothing
   const nodes = [
     node("a1", "A"),
     node("a2", "A"),
     node("u"),
     node("b1", "B"),
     node("b2", "B"),
+    node("c1", "C"),
   ];
   const es = [
     edge("a1a2", "a1", "a2"),
@@ -167,25 +120,25 @@ describe("computeContextNeighborhood (context isolate)", () => {
     edge("b1b2", "b1", "b2"),
   ];
 
-  it("is empty when no context is given", () => {
-    for (const id of [null, undefined, ""]) {
-      expect(computeContextNeighborhood(id, nodes, es).size).toBe(0);
-    }
+  it("is null for an empty scope: the whole board", () => {
+    expect(computeContextScope([], nodes, es)).toBeNull();
   });
 
-  it("keeps the members, their Ungrouped support, and the far side of a seam", () => {
-    const ids = computeContextNeighborhood("A", nodes, es);
-    expect([...ids].sort()).toEqual(["a1", "a2", "b1", "u"]);
-    // b1 comes in as the seam's other endpoint; b2, a second hop into B, does not
-    expect(ids.has("b2")).toBe(false);
+  it("keeps the members, their Ungrouped support and the far side of a seam, muting only the far side [plan-00029-AC-1]", () => {
+    const scope = computeContextScope(["A"], nodes, es)!;
+    expect([...scope.nodeIds].sort()).toEqual(["a1", "a2", "b1", "u"]);
+    // b2, a second hop into B, does not come in; Ungrouped support is not far side
+    expect([...scope.farIds]).toEqual(["b1"]);
   });
 
-  it("keeps a member with no edges at all", () => {
-    const ids = computeContextNeighborhood("B", [node("b9", "B")], []);
-    expect([...ids]).toEqual(["b9"]);
+  it("keeps two contexts, and a seam between them is no longer a far side [AC-3]", () => {
+    const scope = computeContextScope(["A", "B"], nodes, es)!;
+    expect([...scope.nodeIds].sort()).toEqual(["a1", "a2", "b1", "b2", "u"]);
+    expect(scope.farIds.size).toBe(0);
   });
 
-  it("is empty for a context no node belongs to", () => {
-    expect(computeContextNeighborhood("nope", nodes, es).size).toBe(0);
+  it("keeps a member with no relations, and nothing for a context with no members", () => {
+    expect([...computeContextScope(["C"], nodes, es)!.nodeIds]).toEqual(["c1"]);
+    expect(computeContextScope(["nope"], nodes, es)!.nodeIds.size).toBe(0);
   });
 });
