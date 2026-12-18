@@ -1,8 +1,8 @@
 # Event Storming Tool
 
 A visual Event Storming board editor (`web/`) and an authoring skill
-(`skills/event-storming/`) that build, validate and render models as DSL v5.2
-JSON, with worked examples in `examples/`.
+(`skills/event-storming/`) that build, validate and render models as DSL v6.0
+YAML, with worked examples in `examples/`. Older JSON models still import.
 
 **What this is - and is not.** This tool does *modelling with EventStorming
 grammar*; it is not EventStorming. Alberto Brandolini reserves the name for the

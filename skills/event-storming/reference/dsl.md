@@ -1,4 +1,4 @@
-# DSL v5.3 - full grammar
+# DSL v6.0 - full grammar
 
 `scripts/grammar.json` is the machine-readable copy of the element types, level gating,
 edge rules and context-relationship types below - it is what `scripts/validate.py`
@@ -9,39 +9,53 @@ validator will say so.
 ## Contents
 - File shape
 - Element types
-- Node properties per type (all special parameters)
+- Node keys per type (all special parameters)
 - Timeline order
 - Temporal events (time is the producer)
 - Relations (edge rules)
 - Alternative sets (things that happen instead of each other)
+- State machines (an aggregate's states and transitions)
 - Contexts and context relationships
 - Integration style (read from the seams)
 - Split models (one file per context)
 - Level gating
+- Migrating a 5.3 file
 - Id and label conventions
 - Common errors
 
 ## File shape
 
-```json
-{
-  "version": "5.3",
-  "meta": { "name": "Order Fulfilment", "level": "design", "createdAt": "2026-08-17T00:00:00Z" },
-  "contexts": [{ "id": "ord", "name": "Ordering", "order": 0, "subdomain": { "name": "Ordering", "type": "core" },
-                 "purpose": "Turn a customer's intent into a confirmed, payable order.",
-                 "language": [{ "term": "Order", "meaning": "A basket the customer has committed to pay.", "avoid": ["cart", "basket"] }] }],
-  "contextRelationships": [{ "id": "cr-1", "source": "ord", "target": "pay", "type": "customerSupplier" }],
-  "nodes": [{ "id": "ord-e-placed", "type": "domainEvent", "label": "Order Placed", "context": "ord", "order": 0, "properties": {} }],
-  "edges": [{ "id": "e-1", "source": "ord-c-place", "target": "ord-e-placed", "relation": "produces" }]
-}
+A model is YAML. Nodes are grouped by type and keyed by id. A node's keys sit on it
+directly, and each relation is a list of ids on the node that owns it. There is no
+`edges` list and there are no edge ids.
+
+```yaml
+version: "6.0"
+meta: { name: Order Fulfilment, level: design, createdAt: "2026-08-17T00:00:00Z" }
+contexts:
+  - id: ord
+    name: Ordering
+    order: 0
+    subdomain: { name: Ordering, type: core }
+    purpose: Turn a customer's intent into a confirmed, payable order.
+    language:
+      - { term: Order, meaning: A basket the customer has committed to pay., avoid: [ cart, basket ] }
+contextRelationships:
+  - { id: cr-1, source: ord, target: pay, type: customerSupplier }
+events:
+  ord-e-placed: { label: Order Placed, context: ord, order: 0 }
+commands:
+  ord-c-place: { label: Place Order, context: ord, produces: [ ord-e-placed ] }
 ```
 
-- `version` must be the literal `"5.3"`. The editor still imports older files: a `5.0`, `5.1` or `5.2` file only changes its version; in a `4.0` file each `classification` moves into `subdomain.type`, the subdomain named after its context.
+- `version` must be the string `"6.0"` - quote it, or YAML reads a number.
 - `meta.level` is one of `big-picture` | `process` | `design`. It is the view filter and the ceiling of every context's level: raise it as phases complete. See Level gating.
 - `meta.createdAt` is an ISO 8601 string.
-- `contexts`, `contextRelationships`, `nodes`, `edges` are arrays; all four may be empty.
-- Every node needs `properties` - use `{}` when empty.
+- `contexts` and `contextRelationships` are lists; both may be empty or left out.
+- The node groups are `events`, `commands`, `actors`, `readModels`, `policies`, `aggregates`, `constraints`, `externalSystems`, `hotspots`, `opportunities`. The group gives the type, the key gives the id. Leave out a group with no nodes. An id appears in one group only.
+- Every node needs `label`. `context` names its bounded context; leave it out for an Ungrouped node.
 - No positions. Layout is computed from `order` and the relations.
+- The file is read as YAML 1.2: only `true` and `false` are booleans; `on`, `no` and dates stay strings. A key written twice in one map is an ERROR.
 
 ## Element types
 
@@ -58,9 +72,9 @@ validator will say so.
 | `hotspot` | conflict, question or risk on any element | carries `state`, `kind`, `priority`, and once closed `resolution` + `resolvedAt` |
 | `opportunity` | idea or value to pursue on any element | positive counterpart of hotspot |
 
-## Node properties per type
+## Node keys per type
 
-`properties` is one object. Each key is optional, but only legal on its own type.
+Beside `label`, `context`, `order` and its relations, a node may carry these keys. Each is optional, but only legal on its own type.
 
 | key | type | values | only on |
 | --- | --- | --- | --- |
@@ -74,20 +88,25 @@ validator will say so.
 | `resolvedAt` | string | ISO timestamp of when it was resolved. Reverting `state` to `open` leaves it: it *was* resolved then | `hotspot` |
 | `condition` | string | the guard, no "if": `"retry attempts < maxRetries"` | `policy` |
 | `execution` | enum | `automatic` \| `manual` | `policy` |
-| `parameters` | array | `[{ "name": "maxRetries", "value": "3" }]`, both strings | `policy` |
+| `parameters` | map | name to value, every value a string: `{ maxRetries: "3" }` | `policy` |
 | `alternativeSet` | string | shared key; members happen instead of each other, at most one of them does | `domainEvent`, `command` |
 | `rule` | string | the invariant itself: `"total <= credit limit"` | `constraint` |
+| `states` | list | the aggregate's state names, each once | `aggregate` |
+| `transitions` | list | see State machines | `aggregate` |
 
 Policy full form:
 
-```json
-{ "id": "pay-p-retry", "type": "policy", "label": "Retry Payment Policy", "context": "pay",
-  "properties": {
-    "description": "When a payment fails, charge again.",
-    "condition": "retry attempts < maxRetries",
-    "execution": "automatic",
-    "parameters": [{ "name": "maxRetries", "value": "3" }, { "name": "backoff", "value": "1h" }]
-  } }
+```yaml
+policies:
+  pay-p-retry:
+    label: Retry Payment Policy
+    context: pay
+    description: When a payment fails, charge again.
+    condition: retry attempts < maxRetries
+    execution: automatic
+    parameters: { maxRetries: "3", backoff: 1h }
+    triggeredBy: [ pay-e-failed ]
+    invokes: [ pay-c-charge ]
 ```
 
 `description` is the prose "when X, do Y". `condition` is the guard only. `parameters` are the named numbers inside the condition or description - name every threshold, timeout, limit and retry count you hear.
@@ -96,11 +115,10 @@ Policy full form:
 
 A fork is not drawn on this board (the layout is banded and `order`-driven), so it is written down: give each outcome the same `alternativeSet` key and at most one of them happens.
 
-```json
-{ "id": "pay-e-captured", "type": "domainEvent", "label": "Payment Captured", "order": 4,
-  "properties": { "alternativeSet": "charge-outcome" } }
-{ "id": "pay-e-declined", "type": "domainEvent", "label": "Payment Declined", "order": 4,
-  "properties": { "alternativeSet": "charge-outcome" } }
+```yaml
+events:
+  pay-e-captured: { label: Payment Captured, order: 4, alternativeSet: charge-outcome }
+  pay-e-declined: { label: Payment Declined, order: 4, alternativeSet: charge-outcome }
 ```
 
 - Only `domainEvent` and `command` can be in a set - the two types that represent something happening at a moment. Not an aggregate, not a policy, not a read model.
@@ -112,17 +130,53 @@ A fork is not drawn on this board (the layout is banded and `order`-driven), so 
 
 Constraint full form:
 
-```json
-{ "id": "ord-cons-stock", "type": "constraint", "label": "Item in stock", "context": "ord",
-  "properties": { "description": "Why it exists.", "rule": "requested quantity <= available stock" } }
+```yaml
+constraints:
+  ord-cons-stock: { label: Item in stock, context: ord, description: Why it exists., rule: requested quantity <= available stock }
 ```
 
 Hotspot full form:
 
-```json
-{ "id": "ord-h-tax", "type": "hotspot", "label": "Which tax rules apply abroad?", "context": "ord",
-  "properties": { "kind": "question", "priority": "high", "state": "open", "description": "Blocks pricing." } }
+```yaml
+hotspots:
+  ord-h-tax:
+    label: Which tax rules apply abroad?
+    context: ord
+    kind: question
+    priority: high
+    state: open
+    description: Blocks pricing.
+    annotates: [ ord-c-place ]
 ```
+
+## State machines - an aggregate's states and transitions
+
+An aggregate may list the states it moves through and the transitions between them.
+A transition only refers to the model by id. It never restates a label or a rule.
+
+```yaml
+aggregates:
+  pay-ag-payment:
+    label: Payment
+    states: [ OPEN, VOID_REQUESTED, VOIDED ]
+    transitions:
+      - { command: pay-c-open, event: pay-e-opened, to: OPEN }
+      - { from: OPEN, command: pay-c-void, guard: [ pay-cons-voidable ], event: pay-e-void-requested, to: VOID_REQUESTED }
+      - { from: OPEN, command: pay-c-void, guard: [ pay-cons-voidable ], event: pay-e-voided, to: VOIDED }
+      - { from: VOID_REQUESTED, command: pay-c-complete-void, guard: [ pay-cons-void-complete ], event: pay-e-voided, to: VOIDED }
+```
+
+- Read a transition as: in state `from`, `command` passes its `guard` constraints, emits `event`, and the aggregate is now in state `to`.
+- A transition without `from` creates the aggregate.
+- A command with two possible outcomes is two transitions, one per event.
+- `command`, `event` and `to` are required; `from` and `guard` are optional.
+- Each of these is an ERROR when it fails:
+  - `from` and `to` are among `states`, and no state is listed twice.
+  - `command` is a command handled by this aggregate (`handledBy`).
+  - `event` is a domain event this aggregate `emits`, or that the command `produces`.
+  - each `guard` id is a constraint on the command (`constrainedBy`).
+- A business-rule number such as BR-109 goes in the guard constraint's `description` or `rule`, not in the transition.
+- Write a state machine when the business names the states: they appear in the people's own words, or in constraint labels such as "Payment is open". Leave it out otherwise.
 
 ## Timeline order
 
@@ -137,9 +191,9 @@ Hotspot full form:
 An event nothing commands and no outside system sends - `Billing Month Ended`,
 `Hold Expired`, `Review Window Closed` - is raised by time passing. Mark it:
 
-```json
-{ "id": "bil-e-month-ended", "type": "domainEvent", "label": "Billing Month Ended",
-  "order": 0, "properties": { "temporal": true } }
+```yaml
+events:
+  bil-e-month-ended: { label: Billing Month Ended, order: 0, temporal: true }
 ```
 
 - A temporal event needs no incoming `produces` or `emits` - the validator and the
@@ -156,21 +210,26 @@ An event nothing commands and no outside system sends - `Billing Month Ended`,
 
 ## Relations
 
-`edges[].relation` must match the source and target types exactly:
+A relation is a list of ids under the relation's name, on its owning node. The owner is
+the source, except for `triggers` and `updates`, which are written on their target:
 
-| relation | source -> target |
-| --- | --- |
-| `issues` | actor -> command, externalSystem -> command |
-| `produces` | command -> domainEvent |
-| `constrainedBy` | command -> constraint |
-| `handledBy` | command -> aggregate, command -> externalSystem |
-| `emits` | aggregate -> domainEvent, externalSystem -> domainEvent |
-| `triggers` | domainEvent -> policy |
-| `invokes` | policy -> command |
-| `updates` | domainEvent -> readModel |
-| `informs` | readModel -> actor |
-| `annotates` | hotspot -> any type |
-| `highlights` | opportunity -> any type |
+| relation | source -> target | written on | key |
+| --- | --- | --- | --- |
+| `issues` | actor -> command, externalSystem -> command | source | `issues` |
+| `produces` | command -> domainEvent | source | `produces` |
+| `constrainedBy` | command -> constraint | source | `constrainedBy` |
+| `handledBy` | command -> aggregate, command -> externalSystem | source | `handledBy` |
+| `emits` | aggregate -> domainEvent, externalSystem -> domainEvent | source | `emits` |
+| `triggers` | domainEvent -> policy | the policy | `triggeredBy` |
+| `invokes` | policy -> command | source | `invokes` |
+| `updates` | domainEvent -> readModel | the read model | `updatedBy` |
+| `informs` | readModel -> actor | source | `informs` |
+| `annotates` | hotspot -> any type | source | `annotates` |
+| `highlights` | opportunity -> any type | source | `highlights` |
+
+So a policy shows what starts it (`triggeredBy`) and a read model what feeds it
+(`updatedBy`). Writing `triggers` or `updates` on an event is an ERROR, as is a key the
+node's type cannot own, or an id listed twice in one list.
 
 Nothing else connects. There is no event -> event, command -> command, or policy -> event edge; chain them: event `triggers` policy `invokes` command `produces` event.
 
@@ -179,7 +238,7 @@ Causal spine:
 - Design level: refine it to `command --handledBy--> aggregate --emits--> domainEvent`. Keeping the `produces` edge as well is allowed.
 - No aggregate for a step (an external system does the work): `command --handledBy--> externalSystem --emits--> domainEvent`.
 
-Edges cross contexts freely - that is how seams show up.
+Relations cross contexts freely - that is how seams show up.
 
 ## Contexts and context relationships
 
@@ -195,7 +254,7 @@ Edges cross contexts freely - that is how seams show up.
 
 ## Integration style - read from the seams
 
-A seam is an edge whose ends lie in two contexts, neither an actor, that is not `annotates` or `highlights`. The style of a Context Relationship is never written on it; the validator derives it from its pair's seams and prints it as `INFO integration: ...`:
+A seam is a relation whose ends lie in two contexts, neither an actor, that is not `annotates` or `highlights`. The style of a Context Relationship is never written on it; the validator derives it from its pair's seams and prints it as `INFO integration: ...`:
 
 | Relation across contexts | Style | Upstream is the context of the |
 | --- | --- | --- |
@@ -206,28 +265,34 @@ A directional relationship (`source` = upstream) whose pair has a seam making th
 
 ## Split models - one file per context
 
-A model may live in a folder: `domain.json` plus optional graph and language files per context. A context that carries `file` (a path relative to `domain.json`) keeps its elements in that file; a context without it keeps them inline. No `file` anywhere is an ordinary single-file model.
+A model may live in a folder: `domain.yaml` plus optional graph and language files per context. A context that carries `file` (a path relative to `domain.yaml`) keeps its nodes in that file; a context without it keeps them inline. No `file` anywhere is an ordinary single-file model.
 
 ```text
 <slug>/
-  domain.json        # version, meta, contexts (+ file), contextRelationships,
-                     # Ungrouped nodes, cross-context edges
-  contexts/ord.json  # { "context": "ord", "nodes": [...], "edges": [...] }
-  language/ord.json  # { "context": "ord", "language": [{ "term": "...", "meaning": "..." }] }
+  domain.yaml        # version, meta, contexts (+ file), contextRelationships,
+                     # Ungrouped nodes and inline contexts' nodes
+  contexts/ord.yaml  # context: ord, then its node groups
+  language/ord.yaml  # context: ord, then language: [ { term, meaning } ]
 ```
 
-- **Language.** On the context in `domain.json`, set `"languageFile": "language/ord.json"`
-  instead of inline `language`. The file must name the owning context and contain a
-  `language` array. The same path restrictions apply to both links. Paths must be
-  unique across all links. Keep terms out of graph files. A merged export embeds
-  every term and removes both links. Existing 5.2 models with inline language still load.
-- **Membership is the file.** A node in a context file has no `context` key - writing one is an ERROR. A node in `domain.json` may only name a context that has no `file`.
-- **An edge lives where both its ends live.** Both ends in one linked context: that context's file. Anything else - crossing two contexts, or touching an Ungrouped node - goes in `domain.json`. A context file never references another file.
-- **Ids are unique across all files**; `order` stays one global sequence across them.
-- **`file`** is relative, stays inside the folder, ends `.json`, is not `domain.json`, and no two contexts share one. Default `contexts/<context id>.json`.
-- Validate the folder with `validate.py <slug>/domain.json`; errors name the file they are in.
+```yaml
+# contexts/pay.yaml
+context: pay
+policies:
+  pay-p-charge:
+    label: Auto-Charge Policy
+    triggeredBy: [ ord-e-placed ]   # an event in contexts/ord.yaml
+    invokes: [ pay-c-charge ]
+```
 
-Split when the user agrees after the Context Map; Big Picture stays one file, because there are no contexts to split by yet. To split: give every context a `file`, move its nodes (dropping `context`) and its internal edges into that file, move its language into its linked language file, and leave everything else in `domain.json`.
+- **Membership is the file.** A node in a context file has no `context` key - writing one is an ERROR. A node in `domain.yaml` may only name a context that has no `file`.
+- **A relation lives with its owning node, in that node's file.** The ids it lists may be in any file of the folder, so a seam sits in the context file of the node that owns it: an event in Ordering triggering a policy in Payment is written on the policy, in Payment's file.
+- **Language.** On the context in `domain.yaml`, set `languageFile: language/ord.yaml` instead of inline `language`. The file holds exactly `context` and `language`. Keep terms out of graph files. A merged export embeds every term and removes both links.
+- **Ids are unique across all files**; `order` stays one global sequence across them.
+- **`file`** is relative, stays inside the folder, ends `.yaml`, is not `domain.yaml`, and no two contexts share one. Default `contexts/<context id>.yaml`.
+- Validate the folder with `validate.py <slug>/domain.yaml`; errors name the file they are in.
+
+Split when the user agrees after the Context Map; Big Picture stays one file, because there are no contexts to split by yet. To split: give every context a `file`, move its nodes (dropping `context`) with their relations into that file, move its language into its linked language file, and leave everything else in `domain.yaml`.
 
 ## Level gating
 
@@ -243,11 +308,24 @@ Levels are cumulative. Raising the level never removes anything.
 
 Everything else that depends on level also uses the effective level, element by element: at `design` a context needs a typed `subdomain` and a `purpose`, a policy needs `execution` (an ERROR at design, a WARN below), and aggregates are checked for guards; at `big-picture` events are never orphans. So a design model can hold a context still at `big-picture` - it is not dragged to the design requirements, and its events, actors and hotspots stay legal. A split model behaves exactly like the same model in one file.
 
+## Migrating a 5.3 file
+
+DSL 5.3 was JSON with `nodes` and `edges` lists. Convert a file or a folder once:
+
+```text
+python3 scripts/migrate.py model.json model.yaml
+python3 scripts/migrate.py <slug>/domain.json <slug>     # writes domain.yaml beside it
+```
+
+It moves each relation onto its owning node, so a 5.3 domain file's cross-context
+edges land in the context files. Edge ids are dropped. `validate.py` still reads a 5.3
+file and warns that it should be migrated. The editor imports both.
+
 ## Id and label conventions
 
-- Ids are stable, lowercase, hyphenated, unique across nodes; edges have their own id space.
+- Ids are stable, lowercase, hyphenated, unique across nodes. Relations have no ids.
 - Node pattern `<ctx>-<tag>-<slug>`: `e` event, `c` command, `p` policy, `ag` aggregate, `cons` constraint, `rm` read model, `ex` external system, `h` hotspot, `op` opportunity, actors plain (`ord-customer`).
-- Edge pattern `e-<ctx>-<nn>`, context relationship pattern `cr-<nn>`.
+- Context relationship pattern `cr-<nn>`.
 - Labels: events past tense, naming the business fact (`Order Placed`, not `Order Created`; see E1-E5 in `reference/big-picture.md`), commands imperative (`Place Order`), policies end in `Policy`, read models end in `View`, hotspots are the open question itself.
 
 ## Common errors
@@ -256,12 +334,15 @@ Everything else that depends on level also uses the effective level, element by 
 - `temporal` on a command or policy - only events are raised by time.
 - A `Clock`/`Scheduler` external system emitting deadline events - mark the events `temporal` instead.
 - `condition` on a constraint, or `rule` on a policy - swapped.
-- `parameters` values as numbers - both `name` and `value` are strings.
+- `parameters` values as numbers - quote them: `{ maxRetries: "3" }`.
+- `triggers` on an event or `updates` on an event - write `triggeredBy` on the policy, `updatedBy` on the read model.
+- `version: 6.0` unquoted - YAML reads a number; write `"6.0"`.
+- A transition naming a command the aggregate does not handle, or an event neither it emits nor the command produces.
 - A relation the type pair does not allow (`policy -> domainEvent`, `command -> command`).
 - A node type not allowed at its effective level - for example a command in a context still at `big-picture`.
 - A design-level policy without `execution`.
 - A `separateWays` pair that shares a seam or carries another relationship - the model says both that they do not integrate and that they do. Use the relationship the seams show, or remove the seam.
-- In a split model: a `context` key on a node in a context file, or an edge left in `domain.json` whose both ends are in one context file.
+- In a split model: a `context` key on a node in a context file, or a `.json` link.
 - `context` id that is not declared in `contexts`.
 - A design-level context without `purpose`, a term listed twice in one context's `language`, or an `avoid` word that is a term of the same context.
 - Two events with the same `order` that are not actually concurrent.

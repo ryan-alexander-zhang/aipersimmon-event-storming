@@ -54,12 +54,24 @@ If it can be phrased as "you cannot X unless Y", it is a constraint.
 
 ## Constraint rule
 
-`properties.rule` is the assertion, not prose. `description` explains why it exists.
+`rule` is the assertion, not prose. `description` explains why it exists.
 
-```json
-{ "properties": { "rule": "order total <= customer credit limit",
-                  "description": "Finance caps unsecured exposure per customer." } }
+```yaml
+constraints:
+  ord-cons-credit:
+    label: Within credit limit
+    rule: order total <= customer credit limit
+    description: Finance caps unsecured exposure per customer.
 ```
+
+## States
+
+When the business names the states an aggregate moves through - in their own words, or
+in constraint labels such as "Payment is open" - write them as its `states` and
+`transitions` (see `reference/dsl.md`, State machines). Each transition names a command
+the aggregate handles, the constraints that guard it and the event it emits, by id.
+Ask: in which states may `<command>` run, and what state follows each of its events?
+Do not invent states nobody names.
 
 Ask for the exact form: which field, which comparison, which limit. Undecided -> hotspot, and leave `rule` out.
 
@@ -88,4 +100,5 @@ Ask for the exact form: which field, which comparison, which limit. Undecided ->
 - [ ] Every aggregate guards at least one constraint (else the validator warns `unguarded aggregate`), and its commands share a rule (G2).
 - [ ] Every rule spanning two aggregates is a policy (G5); none spans two contexts (G6).
 - [ ] No aggregate over the 5 commands / 5 events threshold unless the user named the rule its commands share.
+- [ ] Every state machine's transitions agree with the relations: its command is handled by the aggregate, its event emitted or produced, its guards constrain the command.
 - [ ] No validation errors. Explain remaining warnings with the case that justifies them.

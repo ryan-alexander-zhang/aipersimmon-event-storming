@@ -1,6 +1,6 @@
 {
-  "_comment": "The DSL grammar this skill writes and validate.py enforces. Mirrors the editor's own tables (web/lib/eventstorming/{elements,levels,relations,context-relations}.ts, DSL_VERSION and analysis/health.ts TECHNICAL_VERBS); web/tests/skill-grammar-guard.test.ts fails if the two disagree. \"*\" means every element type.",
-  "dslVersion": "5.3",
+  "_comment": "The DSL grammar this skill writes and validate.py enforces. Mirrors the editor's own tables (web/lib/eventstorming/{elements,levels,relations,context-relations}.ts, DSL_VERSION, dsl/compact.ts GROUPS and ON_TARGET, and analysis/health.ts TECHNICAL_VERBS); web/tests/skill-grammar-guard.test.ts fails if the two disagree. \"*\" means every element type.",
+  "dslVersion": "6.0",
   "elements": [
     "domainEvent",
     "command",
@@ -13,6 +13,18 @@
     "hotspot",
     "opportunity"
   ],
+  "groups": {
+    "domainEvent": "events",
+    "command": "commands",
+    "actor": "actors",
+    "readModel": "readModels",
+    "policy": "policies",
+    "aggregate": "aggregates",
+    "constraint": "constraints",
+    "externalSystem": "externalSystems",
+    "hotspot": "hotspots",
+    "opportunity": "opportunities"
+  },
   "levels": {
     "big-picture": [
       "actor",
@@ -139,6 +151,10 @@
       ]
     }
   ],
+  "writtenOnTarget": {
+    "triggers": "triggeredBy",
+    "updates": "updatedBy"
+  },
   "contextRelations": [
     "partnership",
     "sharedKernel",

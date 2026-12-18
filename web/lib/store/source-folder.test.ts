@@ -162,3 +162,41 @@ it("reads the per-context glossary as well as its graph", async () => {
   const handle = folder({ "domain.json": domain, "a.json": "graph", language: { "a.json": "terms" } });
   expect(await readFolder(handle)).toEqual({ ok: true, domain, files: { "a.json": "graph", "language/a.json": "terms" } });
 });
+
+describe("a 6.0 folder [decision-00022]", () => {
+  const YAML_DOMAIN = "version: '6.0'\ncontexts:\n  - { id: ord, file: contexts/ord.yaml }\n  - { id: old, file: contexts/old.json }\n";
+
+  it("reads domain.yaml first, following only .yaml links [plan-00028-AC-10]", async () => {
+    const f = folder({
+      "domain.yaml": YAML_DOMAIN,
+      "domain.json": DOMAIN,
+      contexts: { "ord.yaml": "ORD", "ord.json": "OLD", "old.json": "OLD" },
+    });
+    expect(await readFolder(f)).toEqual({ ok: true, domain: YAML_DOMAIN, files: { "contexts/ord.yaml": "ORD" } });
+  });
+
+  it("reports a domain.yaml that exists but cannot be read, without falling back", async () => {
+    const f = folder({ "domain.json": DOMAIN });
+    const real = f.getFileHandle.bind(f);
+    f.getFileHandle = async (name: string) => {
+      if (name === "domain.yaml") throw new Error("disk");
+      return real(name);
+    };
+    expect(await readFolder(f)).toEqual({ ok: false, failure: "unreadable" });
+  });
+
+  it("sees a 6.0 domain file as one that saving would replace", async () => {
+    expect(await hasDomainFile(folder({ "domain.yaml": "D" }))).toBe(true);
+  });
+
+  it("reads a 6.0 folder chosen through a directory input", async () => {
+    const file = (path: string, text: string) => {
+      const f = new File([text], path.split("/").pop() as string);
+      Object.defineProperty(f, "webkitRelativePath", { value: path });
+      return f;
+    };
+    expect(
+      await readFolderInput([file("ride/domain.yaml", "D"), file("ride/contexts/ord.yaml", "O"), file("ride/domain.json", "J")]),
+    ).toEqual({ name: "ride", domain: "D", files: { "contexts/ord.yaml": "O", "domain.json": "J" } });
+  });
+});

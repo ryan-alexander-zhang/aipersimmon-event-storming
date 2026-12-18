@@ -1,0 +1,90 @@
+context: dsp
+events:
+  dsp-e-matched:
+    label: Driver Matched
+    order: 2
+    pivotal: true
+  dsp-e-accepted:
+    label: Driver Accepted
+    order: 3
+    description: One of the three ways an offer can go (accepted / declined / timed out) - see alternativeSet.
+    pivotal: true
+    alternativeSet: dispatch-outcome
+  dsp-e-declined:
+    label: Driver Declined
+    order: 3
+    alternativeSet: dispatch-outcome
+  dsp-e-timeout:
+    label: Match Timed Out
+    order: 3
+    description: The offer window (offerTimeout) closed with no driver accepting - raised by time passing, not by a command or a fake Timer system.
+    temporal: true
+    alternativeSet: dispatch-outcome
+commands:
+  dsp-c-match:
+    label: Match Driver
+    constrainedBy: [ dsp-cons-available ]
+    handledBy: [ dsp-ag-dispatch ]
+  dsp-c-accept:
+    label: Accept Offer
+    constrainedBy: [ dsp-cons-offeropen ]
+    handledBy: [ dsp-ag-dispatch ]
+  dsp-c-decline:
+    label: Decline Offer
+    constrainedBy: [ dsp-cons-offeropen ]
+    handledBy: [ dsp-ag-dispatch ]
+actors:
+  dsp-driver:
+    label: Driver
+    issues: [ dsp-c-accept, dsp-c-decline ]
+readModels:
+  dsp-rm-offer:
+    label: Driver Offer View
+    updatedBy: [ dsp-e-matched ]
+    informs: [ dsp-driver ]
+policies:
+  dsp-p-autodispatch:
+    label: Auto-Dispatch Policy
+    description: When a ride is requested, match a driver.
+    condition: a driver is available within the search radius
+    execution: automatic
+    parameters:
+      searchRadius: 3km
+      offerTimeout: 30s
+    triggeredBy: [ ord-e-requested ]
+    invokes: [ dsp-c-match ]
+  dsp-p-redecline:
+    label: Re-match on Decline Policy
+    condition: decline attempts for this ride < maxAttempts
+    execution: automatic
+    parameters:
+      maxAttempts: "5"
+      radiusStep: 1km
+    triggeredBy: [ dsp-e-declined ]
+    invokes: [ dsp-c-match ]
+  dsp-p-retimeout:
+    label: Re-dispatch on Timeout Policy
+    condition: re-dispatch attempts < maxRetries
+    execution: automatic
+    parameters:
+      offerTimeout: 30s
+      maxRetries: "3"
+    triggeredBy: [ dsp-e-timeout ]
+    invokes: [ dsp-c-match ]
+aggregates:
+  dsp-ag-dispatch:
+    label: Dispatch
+    emits: [ dsp-e-matched, dsp-e-accepted, dsp-e-declined ]
+constraints:
+  dsp-cons-available:
+    label: Driver available and nearby
+    description: Only a free driver close enough to reach the rider gets the offer.
+    rule: driver is online, has no active trip, and is within the dispatch radius of the pickup
+  dsp-cons-offeropen:
+    label: Offer still open
+    description: An offer is answered once, before it expires; after that it goes to the next driver.
+    rule: offer is unanswered and now < offer expiry
+hotspots:
+  dsp-h-radius:
+    label: How wide is the match radius at peak?
+    annotates: [ dsp-c-match ]

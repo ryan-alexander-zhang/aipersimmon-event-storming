@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Context } from "@/lib/dsl/schema";
 import type { ESEdge, ESNode } from "@/lib/store/types";
-import { exportJSON, fromModel, importJSON, toModel } from "./serialize";
+import { exportJSON, fromModel, importJSON, importModel, toModel } from "./serialize";
 
 const META = { name: "Order flow", createdAt: "2026-07-20T00:00:00Z", level: "design" as const };
 const CONTEXTS: Context[] = [{ id: "ord", name: "Ordering", order: 0 }];
@@ -253,7 +253,7 @@ describe("serialize v2 (T2/RT1)", () => {
     const result = importJSON(v2);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.model.version).toBe("5.3");
+      expect(result.model.version).toBe("6.0");
       const o = Object.fromEntries(result.model.nodes.map((n) => [n.id, n.order]));
       // dense-rank by (context.order, per-context order): {A, A2} concurrent → 0,
       // C → 1, then Payment's B → 2 (block-sequential, design-00005 §2).
@@ -267,7 +267,7 @@ describe("serialize v2 (T2/RT1)", () => {
   it("export omits position and includes contexts + order + level [us-00004]", () => {
     const { nodes, edges } = sampleCanvas();
     const out = JSON.parse(exportJSON(nodes, edges, CONTEXTS, META));
-    expect(out.version).toBe("5.3");
+    expect(out.version).toBe("6.0");
     expect(out.contexts).toEqual(CONTEXTS);
     expect(out.meta.level).toBe("design");
     expect(out.nodes[0].position).toBeUndefined();
@@ -305,7 +305,7 @@ describe("serialize v2 (T2/RT1)", () => {
     const result = importJSON(v1);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.model.version).toBe("5.3"); // chained v1 → v2 → v3 → v4 → v5 → v5.1 → v5.2 → v5.3
+      expect(result.model.version).toBe("6.0"); // chained v1 → v2 → v3 → v4 → v5 → v5.1 → v5.2 → v5.3 → v6.0
       expect(result.model.contexts).toEqual([
         { id: "default", name: "Default", order: 0, subdomain: { name: "Default" } },
       ]);
@@ -356,7 +356,7 @@ describe("serialize v2 (T2/RT1)", () => {
     const result = importJSON(v4);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.model.version).toBe("5.3");
+      expect(result.model.version).toBe("6.0");
       expect(result.model.contexts).toEqual([
         { id: "ord", name: "Ordering", order: 0, bigBallOfMud: true, subdomain: { name: "Ordering", type: "core" } },
         { id: "pay", name: "Payment", order: 1, subdomain: { name: "Payment" } },
@@ -436,7 +436,7 @@ describe("serialize v2 (T2/RT1)", () => {
     it("migrates a 5.0 file by its version alone", () => {
       const r = importJSON(withContext({ subdomain: { name: "Ordering" } }, "5.0"));
       expect(r.ok && r.model).toMatchObject({
-        version: "5.3",
+        version: "6.0",
         contexts: [{ id: "ord", name: "Ordering", order: 0, subdomain: { name: "Ordering" } }],
       });
     });
@@ -481,7 +481,7 @@ describe("serialize v2 (T2/RT1)", () => {
 
     it("migrates a 5.1 file by its version alone", () => {
       const r = importJSON(model({ purpose: "p" }, "design", "5.1"));
-      expect(r.ok && r.model).toMatchObject({ version: "5.3", contexts: [{ id: "ord", purpose: "p" }] });
+      expect(r.ok && r.model).toMatchObject({ version: "6.0", contexts: [{ id: "ord", purpose: "p" }] });
     });
   });
 
@@ -496,7 +496,7 @@ describe("serialize v2 (T2/RT1)", () => {
     const result = importJSON(v3);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.model.version).toBe("5.3"); // v3 → v4 → v5 → v5.1 → v5.2 → v5.3
+      expect(result.model.version).toBe("6.0"); // v3 → v4 → v5 → v5.1 → v5.2 → v5.3 → v6.0
       expect(result.model.contexts[0].subdomain).toEqual({ name: "Ordering" }); // untyped
     }
   });
@@ -538,11 +538,11 @@ describe("serialize v2 (T2/RT1)", () => {
 
 describe("a split model's domain file on its own [issue-00042]", () => {
   it("is refused, naming its linked files and the folder import", () => {
-    const domain = readFileSync(path.join(__dirname, "../../../examples/ride-hailing/domain.json"), "utf8");
-    const r = importJSON(domain);
+    const domain = readFileSync(path.join(__dirname, "../../../examples/ride-hailing/domain.yaml"), "utf8");
+    const r = importModel(domain);
     expect(r.ok).toBe(false);
     expect(!r.ok && r.error).toBe(
-      "This is the domain file of a split model - its contexts live in contexts/ord.json, contexts/dsp.json, contexts/trp.json, contexts/bil.json. Use Import a model folder… and pick the folder that holds it.",
+      "This is the domain file of a split model - its contexts live in contexts/ord.yaml, contexts/dsp.yaml, contexts/trp.yaml, contexts/bil.yaml. Use Import a model folder… and pick the folder that holds it.",
     );
   });
 });

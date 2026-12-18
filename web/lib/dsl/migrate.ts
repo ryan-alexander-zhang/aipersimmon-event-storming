@@ -117,5 +117,25 @@ export function migrateToLatest(raw: unknown): unknown {
   if (r.version === "5.0") r = migrateV5toV51(r) as Record<string, unknown>;
   if (r.version === "5.1") r = migrateV51toV52(r) as Record<string, unknown>;
   if (r.version === "5.2") r = { ...r, version: "5.3" };
+  if (r.version === "5.3") r = migrateV53toV6(r) as Record<string, unknown>;
   return r;
+}
+
+// v5.3 → v6.0: the file format becomes compact YAML; the in-memory shape is unchanged
+// (decision-00022). A 5.3 context's JSON links name the YAML files a 6.0 save writes.
+function migrateV53toV6(v53: Record<string, unknown>): unknown {
+  const yaml = (f: unknown) => (typeof f === "string" ? f.replace(/\.json$/, ".yaml") : f);
+  const contexts = Array.isArray(v53.contexts) ? (v53.contexts as Record<string, unknown>[]) : v53.contexts;
+  return {
+    ...v53,
+    version: "6.0",
+    contexts: Array.isArray(contexts)
+      ? contexts.map((c) => {
+          const out = { ...c };
+          if ("file" in c) out.file = yaml(c.file);
+          if ("languageFile" in c) out.languageFile = yaml(c.languageFile);
+          return out;
+        })
+      : contexts,
+  };
 }

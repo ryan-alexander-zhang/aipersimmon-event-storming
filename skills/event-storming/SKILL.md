@@ -45,8 +45,8 @@ the levels of unrelated contexts. Context Map alone changes no level.
 3. Capture disputed outcomes as hotspots. Name the decision owner and the
    case separating the options. Ask that owner. Leave affected work open until
    settled. Preserve the answer and retrace any invalidated paths.
-4. After every write run `python3 <skill-dir>/scripts/validate.py <model.json>`
-   (use `domain.json` for a folder). Fix errors. Investigate warnings with the affected
+4. After every write run `python3 <skill-dir>/scripts/validate.py <model.yaml>`
+   (use `domain.yaml` for a folder; it needs PyYAML). Fix errors. Investigate warnings with the affected
    roles. Report assumptions, outstanding hotspots, warnings and changes by type.
 5. Before asking for phase confirmation, replay each case from starting facts
    through the decision and its owner to the observed result. Point to the
@@ -56,6 +56,7 @@ the levels of unrelated contexts. Context Map alone changes no level.
 
 ## Files
 
-Default to `<slug>.eventstorming.json`. After the Context Map, offer a split folder
-with `domain.json`, `contexts/` and `language/`. Use **Import a model folder** for a
-folder and **Import a model file** for a standalone export. See [template](template.json).
+Default to `<slug>.eventstorming.yaml`. After the Context Map, offer a split folder
+with `domain.yaml`, `contexts/` and `language/`. Use **Import a model folder** for a
+folder and **Import a model file** for a standalone export. See [template](template.yaml).
+Convert a 5.3 JSON model once with `scripts/migrate.py` before editing it.

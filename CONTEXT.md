@@ -101,6 +101,18 @@ Domain Event. A marked state of a Domain Event, not a separate element
 (decision-00014).
 _Avoid_: timer, clock event, scheduled event, fake Clock system.
 
+**State Machine**:
+The named states an Aggregate moves through and the Transitions between them,
+written on the Aggregate. It refers to the Model's Commands, Constraints and
+Domain Events; it restates none of them (decision-00022).
+_Avoid_: lifecycle, status model, workflow.
+
+**Transition**:
+One step of a State Machine: in a state, a Command that passes its guarding
+Constraints emits a Domain Event and leaves the Aggregate in the next state. A
+Transition with no starting state creates the Aggregate.
+_Avoid_: state change, move, edge.
+
 ### Relations (canvas edges)
 
 Edges carry a **semantic type**, not just a geometric connection:
@@ -285,12 +297,13 @@ _Avoid_: linked file, path, attachment.
 **Domain File**:
 The file that holds a Model's meta, its Bounded Contexts and Context
 Relationships, and every element not kept in a Context File. A Model that is one
-file is all Domain File; a split Model's is named `domain.json` (decision-00017).
+file is all Domain File; a split Model's is named `domain.yaml` (decision-00017,
+decision-00022).
 _Avoid_: index, manifest, root file.
 
 **Context File**:
 The file a Bounded Context links from the Domain File to hold its own elements
-and the relations between them. Belonging to the context is being in its file.
+and the relations they own. Belonging to the context is being in its file.
 _Avoid_: subdomain file, module file, part.
 
 **Refresh**:
@@ -312,8 +325,9 @@ context's level (decision-00019).
 _Avoid_: phase (that is a step of the skill's session), stage, maturity.
 
 **DSL**:
-The structured, validated JSON representation of a Model, used for export,
-import, and local save. The single source of truth for the Model's shape.
+The structured, validated representation of a Model, used for export, import,
+and local save: YAML since 6.0, JSON before. The single source of truth for the
+Model's shape.
 _Avoid_: schema (that is the Zod definition of the DSL), export format.
 
 **Snapshot**:

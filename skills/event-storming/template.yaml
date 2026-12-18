@@ -1,0 +1,195 @@
+version: '6.0'
+meta: {name: Template - Order Fulfilment, level: design, createdAt: '2026-08-17T00:00:00Z'}
+contexts:
+- id: cat
+  name: Catalog
+  order: 0
+  subdomain: {name: Catalog, type: supporting}
+  bigBallOfMud: true
+  purpose: Decide what we sell and at what list price.
+  language:
+  - term: Price
+    meaning: The list price currently published for a product.
+- id: ord
+  name: Ordering
+  order: 1
+  subdomain: {name: Ordering, type: core}
+  purpose: Turn a customer's basket into a confirmed order we can ship.
+  language:
+  - term: Price
+    meaning: What the customer agreed to pay for a line, fixed when the order is placed.
+- id: pay
+  name: Payment
+  order: 2
+  subdomain: {name: Payment, type: supporting}
+  purpose: Collect the money for each placed order.
+- id: shp
+  name: Shipping
+  order: 3
+  subdomain: {name: Delivery, type: generic}
+  purpose: Get each paid order to the customer's door.
+contextRelationships:
+- {id: cr-01, source: ord, target: pay, type: customerSupplier}
+- {id: cr-02, source: ord, target: pay, type: publishedLanguage}
+- {id: cr-03, source: cat, target: ord, type: conformist}
+- {id: cr-04, source: ord, target: shp, type: sharedKernel}
+- {id: cr-05, source: ord, target: shp, type: partnership}
+- {id: cr-06, source: cat, target: shp, type: acl}
+- {id: cr-07, source: cat, target: pay, type: separateWays}
+- {id: cr-08, source: pay, target: shp, type: openHostService}
+events:
+  cat-e-priced:
+    label: Price Published
+    context: cat
+    order: 0
+  ord-e-placed:
+    label: Order Placed
+    context: ord
+    order: 1
+    pivotal: true
+    description: The customer committed; everything downstream starts here.
+  pay-e-captured:
+    label: Payment Captured
+    context: pay
+    order: 2
+    pivotal: true
+    description: One of the two ways a single charge can go - the gateway captures it or it fails.
+    alternativeSet: charge-outcome
+  pay-e-failed:
+    label: Payment Failed
+    context: pay
+    order: 2
+    alternativeSet: charge-outcome
+  pay-e-window-elapsed:
+    label: Refund Window Elapsed
+    context: pay
+    order: 4
+    temporal: true
+    description: Raised by time passing, 30 days after delivery - nothing commands it, and no fake Clock system produces it.
+  shp-e-shipped:
+    label: Order Shipped
+    context: shp
+    order: 3
+commands:
+  cat-c-publish:
+    label: Publish Price
+    context: cat
+    constrainedBy: [cat-cons-price]
+    handledBy: [cat-ag-product]
+  ord-c-place:
+    label: Place Order
+    context: ord
+    constrainedBy: [ord-cons-stock]
+    handledBy: [ord-ag-order]
+  pay-c-charge:
+    label: Charge Card
+    context: pay
+    handledBy: [pay-ex-gateway]
+  shp-c-ship:
+    label: Ship Order
+    context: shp
+    produces: [shp-e-shipped]
+actors:
+  cat-merch:
+    label: Merchandiser
+    context: cat
+    issues: [cat-c-publish]
+  ord-customer:
+    label: Customer
+    context: ord
+    issues: [ord-c-place]
+  support:
+    label: Support Agent
+    description: 'Ungrouped: belongs to no bounded context.'
+readModels:
+  ord-rm-cart:
+    label: Cart View
+    context: ord
+    description: Line items and the current total the customer decides on.
+    updatedBy: [cat-e-priced]
+    informs: [ord-customer]
+  shp-rm-status:
+    label: Order Status View
+    context: shp
+    updatedBy: [shp-e-shipped]
+    informs: [ord-customer, support]
+policies:
+  pay-p-charge:
+    label: Auto-Charge Policy
+    context: pay
+    description: When an order is placed, charge the card.
+    condition: the customer has a verified payment method
+    execution: automatic
+    parameters:
+      retryLimit: '3'
+      backoff: 1h
+    triggeredBy: [ord-e-placed]
+    invokes: [pay-c-charge]
+  shp-p-ship:
+    label: Ship on Payment Policy
+    context: shp
+    description: When payment is captured, a picker releases the shipment.
+    condition: the address passed validation
+    execution: manual
+    triggeredBy: [pay-e-captured]
+    invokes: [shp-c-ship]
+aggregates:
+  cat-ag-product:
+    label: Product
+    context: cat
+    emits: [cat-e-priced]
+  ord-ag-order:
+    label: Order
+    context: ord
+    states: [PLACED]
+    transitions:
+    - {command: ord-c-place, guard: [ord-cons-stock], event: ord-e-placed, to: PLACED}
+    emits: [ord-e-placed]
+constraints:
+  cat-cons-price:
+    label: Price above cost
+    context: cat
+    description: Merchandising never publishes a loss-making price.
+    rule: price > unit cost
+  ord-cons-stock:
+    label: Item in stock
+    context: ord
+    description: We never sell what we cannot ship.
+    rule: requested quantity <= available stock
+externalSystems:
+  pay-ex-gateway:
+    label: Payment Gateway
+    context: pay
+    emits: [pay-e-captured, pay-e-failed]
+hotspots:
+  ord-h-tax:
+    label: Which tax rules apply to cross-border orders?
+    context: ord
+    kind: question
+    priority: high
+    state: open
+    description: Blocks the total shown at checkout.
+    annotates: [ord-c-place]
+  ord-h-stock:
+    label: Which context owns stock? Item in stock needs state Ordering does not hold
+    context: ord
+    kind: question
+    priority: medium
+    state: open
+    description: A constraint that needs another context's state means the boundary is wrong, or the rule is a policy that is eventually consistent (G5, G6).
+    annotates: [ord-cons-stock]
+  pay-h-refund:
+    label: How long is the refund window?
+    context: pay
+    kind: risk
+    priority: medium
+    state: resolved
+    resolution: 30 days from delivery, matching the carrier's own window - agreed with finance.
+    resolvedAt: '2026-02-14T10:20:00.000Z'
+    annotates: [pay-e-failed]
+opportunities:
+  ord-op-reorder:
+    label: One-click reorder
+    context: ord
+    description: Repeat customers could place a known order in one step.
+    highlights: [ord-c-place]

@@ -2,7 +2,7 @@
 
 import { Download, FolderOpen, FolderPlus, FolderSync, Menu } from "lucide-react";
 import { useState } from "react";
-import { exportJSON, toModel } from "@/lib/dsl/serialize";
+import { exportYAML, toModel } from "@/lib/dsl/serialize";
 import { linkAll, splitModel } from "@/lib/dsl/split";
 import { saveProject } from "@/lib/store/projects";
 import { READ_FAILURE_MESSAGE } from "@/lib/store/source-file";
@@ -39,17 +39,17 @@ export function FileMenu() {
   // The Project names both the exported model and its file (spec-00012-XFR-3).
   const onExport = () => {
     const name = activeProject?.name ?? "Event Storming";
-    const json = exportJSON(
+    const yaml = exportYAML(
       nodes,
       edges,
       contexts,
       { name, createdAt: new Date().toISOString(), level },
       contextRelationships,
     );
-    const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    const url = URL.createObjectURL(new Blob([yaml], { type: "application/yaml" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${name.replace(/[\\/:*?"<>|]/g, "-")}.json`;
+    a.download = `${name.replace(/[\\/:*?"<>|]/g, "-")}.yaml`;
     a.click();
     URL.revokeObjectURL(url);
     setOpen(false);
@@ -68,7 +68,7 @@ export function FileMenu() {
       if (!handle) return;
       if (
         (await hasDomainFile(handle)) &&
-        !window.confirm(`"${handle.name}" already holds a domain.json. Replace it with this model?`)
+        !window.confirm(`"${handle.name}" already holds a model. Replace it with this model?`)
       ) {
         return;
       }

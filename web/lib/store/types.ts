@@ -25,6 +25,9 @@ export type ESNodeData = {
   alternativeSet?: string;
   parameters?: { name: string; value: string }[];
   rule?: string;
+  // An Aggregate's State Machine (decision-00022); kept, not shown.
+  states?: string[];
+  transitions?: { from?: string; command: string; guard?: string[]; event: string; to: string }[];
   // bounded context membership; timeline index (Domain Events carry order).
   context?: string;
   order?: number;

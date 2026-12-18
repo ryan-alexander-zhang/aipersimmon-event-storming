@@ -1,0 +1,72 @@
+context: trp
+events:
+  trp-e-arrived:
+    label: Arrived At Pickup
+    order: 4
+  trp-e-started:
+    label: Trip Started
+    order: 5
+    pivotal: true
+  trp-e-ended:
+    label: Trip Ended
+    order: 6
+    description: Rider dropped off; hand off to billing to compute the fare.
+    pivotal: true
+commands:
+  trp-c-arrive:
+    label: Confirm Pickup
+    constrainedBy: [ trp-cons-atpickup ]
+    handledBy: [ trp-ag-trip ]
+  trp-c-start:
+    label: Start Trip
+    constrainedBy: [ trp-cons-steps ]
+    handledBy: [ trp-ag-trip ]
+  trp-c-end:
+    label: End Trip
+    constrainedBy: [ trp-cons-steps ]
+    handledBy: [ trp-ag-trip ]
+actors:
+  trp-driver:
+    label: Driver
+    issues: [ trp-c-arrive, trp-c-start, trp-c-end ]
+  trp-rider:
+    label: Rider
+readModels:
+  trp-rm-live:
+    label: Live Location View
+    updatedBy: [ trp-e-started ]
+    informs: [ trp-rider ]
+  trp-rm-summary:
+    label: Trip Summary View
+    updatedBy: [ trp-e-ended ]
+    informs: [ trp-rider ]
+policies:
+  trp-p-begin:
+    label: Begin Pickup Policy
+    description: When a driver accepts, ask them to confirm pickup.
+    execution: automatic
+    triggeredBy: [ dsp-e-accepted ]
+    invokes: [ trp-c-arrive ]
+  trp-p-autostart:
+    label: Auto-Start Policy
+    condition: the rider is on board
+    execution: automatic
+    triggeredBy: [ trp-e-arrived ]
+    invokes: [ trp-c-start ]
+aggregates:
+  trp-ag-trip:
+    label: Trip
+    emits: [ trp-e-arrived, trp-e-started, trp-e-ended ]
+constraints:
+  trp-cons-atpickup:
+    label: Driver at pickup
+    description: The rider is told the car is there only when it is.
+    rule: distance(driver, pickup) <= pickup radius
+  trp-cons-steps:
+    label: Trip steps in order
+    description: A trip cannot end before it starts, or start before the driver arrived.
+    rule: ARRIVED -> IN_PROGRESS -> ENDED, never skipped
+hotspots:
+  trp-h-gps:
+    label: How do we handle pickup-point GPS drift?
+    annotates: [ trp-e-arrived ]

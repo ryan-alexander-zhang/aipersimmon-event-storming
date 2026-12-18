@@ -1,0 +1,91 @@
+context: bil
+events:
+  bil-e-calculated:
+    label: Fare Calculated
+    order: 7
+  bil-e-captured:
+    label: Payment Captured
+    order: 8
+    description: One of the two ways a single charge can go (captured / failed) - see alternativeSet.
+    pivotal: true
+    alternativeSet: charge-outcome
+  bil-e-failed:
+    label: Payment Failed
+    order: 8
+    alternativeSet: charge-outcome
+  bil-e-invoiced:
+    label: Invoice Issued
+    order: 9
+commands:
+  bil-c-calc:
+    label: Calculate Fare
+    constrainedBy: [ bil-cons-once ]
+    handledBy: [ bil-ag-fare ]
+  bil-c-charge:
+    label: Charge Rider
+    handledBy: [ bil-ex-gateway ]
+  bil-c-invoice:
+    label: Issue Invoice
+    handledBy: [ bil-ex-invoice ]
+actors:
+  bil-rider:
+    label: Rider
+readModels:
+  bil-rm-bill:
+    label: Trip Bill View
+    updatedBy: [ bil-e-calculated ]
+    informs: [ bil-rider ]
+  bil-rm-receipt:
+    label: Receipt View
+    updatedBy: [ bil-e-captured, bil-e-invoiced ]
+    informs: [ bil-rider ]
+policies:
+  bil-p-tripend:
+    label: Fare Calculation Policy
+    description: When a trip ends, calculate the fare.
+    execution: automatic
+    triggeredBy: [ trp-e-ended ]
+    invokes: [ bil-c-calc ]
+  bil-p-autocharge:
+    label: Auto-Charge Policy
+    condition: the rider has a valid payment method
+    execution: automatic
+    triggeredBy: [ bil-e-calculated ]
+    invokes: [ bil-c-charge ]
+  bil-p-retry:
+    label: Retry Payment Policy
+    condition: retry attempts < maxRetries
+    execution: automatic
+    parameters:
+      maxRetries: "3"
+      backoff: 1h
+    triggeredBy: [ bil-e-failed ]
+    invokes: [ bil-c-charge ]
+  bil-p-invoice:
+    label: Issue Invoice Policy
+    execution: automatic
+    triggeredBy: [ bil-e-captured ]
+    invokes: [ bil-c-invoice ]
+aggregates:
+  bil-ag-fare:
+    label: Fare Statement
+    emits: [ bil-e-calculated ]
+constraints:
+  bil-cons-once:
+    label: One fare per trip
+    description: A rider is charged once for one trip.
+    rule: no fare statement exists for the trip
+externalSystems:
+  bil-ex-gateway:
+    label: Payment Gateway
+    emits: [ bil-e-captured, bil-e-failed ]
+  bil-ex-invoice:
+    label: Invoicing Service
+    emits: [ bil-e-invoiced ]
+hotspots:
+  bil-h-retry:
+    label: Max retry attempts before manual review?
+    annotates: [ bil-e-failed ]
+  bil-h-surge:
+    label: When must surge pricing be disclosed?
+    annotates: [ bil-c-calc ]

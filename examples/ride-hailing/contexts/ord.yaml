@@ -1,0 +1,49 @@
+context: ord
+events:
+  ord-e-requested:
+    label: Ride Requested
+    order: 0
+    description: Rider confirmed pickup/drop-off; starts the dispatch flow.
+    pivotal: true
+  ord-e-cancelled:
+    label: Ride Cancelled
+    order: 1
+commands:
+  ord-c-request:
+    label: Request Ride
+    constrainedBy: [ ord-cons-oneride ]
+    handledBy: [ ord-ag-ride ]
+  ord-c-cancel:
+    label: Cancel Ride
+    constrainedBy: [ ord-cons-beforepickup ]
+    handledBy: [ ord-ag-ride ]
+actors:
+  ord-rider:
+    label: Rider
+    issues: [ ord-c-request, ord-c-cancel ]
+readModels:
+  ord-rm-mytrips:
+    label: My Trips View
+    updatedBy: [ ord-e-requested, ord-e-cancelled ]
+    informs: [ ord-rider ]
+  ord-rm-nearby:
+    label: Nearby Cars View
+    updatedBy: [ ord-e-requested ]
+    informs: [ ord-rider ]
+aggregates:
+  ord-ag-ride:
+    label: Ride
+    emits: [ ord-e-requested, ord-e-cancelled ]
+constraints:
+  ord-cons-oneride:
+    label: One open ride per rider
+    description: A rider is in one car at a time.
+    rule: rider has no ride that is requested, matched or in progress
+  ord-cons-beforepickup:
+    label: Cancel before pickup
+    description: Once the trip starts, the rider ends it rather than cancelling.
+    rule: trip not started
+hotspots:
+  ord-h-fee:
+    label: How is the cancellation fee charged?
+    annotates: [ ord-e-cancelled ]

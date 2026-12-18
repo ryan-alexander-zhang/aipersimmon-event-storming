@@ -3,7 +3,8 @@
 // keeping the folder - to refresh it, or to save back to it - needs the File System
 // Access API, which only Chromium desktop has (decision-00011 §3).
 
-import { DOMAIN_FILE, linkProblem } from "@/lib/dsl/split";
+import { parse } from "yaml";
+import { DOMAIN_FILE, LEGACY_DOMAIN_FILE, linkProblem } from "@/lib/dsl/split";
 import type { ReadFailure } from "./source-file";
 
 type PickerWindow = Window & {
@@ -41,9 +42,9 @@ export async function pickFolder(): Promise<FileSystemDirectoryHandle | null> {
 }
 
 /** The paths the domain file links, read leniently: mergeFiles reports bad links. */
-function linkedPaths(domain: string): string[] {
+function linkedPaths(domain: string, legacy: boolean): string[] {
   try {
-    const contexts = (JSON.parse(domain) as { contexts?: unknown }).contexts;
+    const contexts = (parse(domain) as { contexts?: unknown }).contexts;
     if (!Array.isArray(contexts)) return [];
     return contexts
       .flatMap((c) => {
@@ -51,7 +52,7 @@ function linkedPaths(domain: string): string[] {
         const { file, languageFile } = c as Record<string, unknown>;
         return [file, languageFile];
       })
-      .filter((f): f is string => typeof f === "string" && !linkProblem(f));
+      .filter((f): f is string => typeof f === "string" && !linkProblem(f, legacy));
   } catch {
     return [];
   }
@@ -82,18 +83,24 @@ const failureOf = (error: unknown): ReadFailure => {
 };
 
 /** Read the domain file and every file it links. A linked file that is not there is
- *  left out, so the merge names it; a missing domain file is `not-found`. Must run
+ *  left out, so the merge names it; a missing domain file is `not-found`. A 6.0
+ *  `domain.yaml` wins over a 5.3 `domain.json` beside it (decision-00022). Must run
  *  from a user gesture when permission has to be asked again (us-00031-FR-5). */
 export async function readFolder(folder: FileSystemDirectoryHandle): Promise<FolderResult> {
   if (!(await granted(folder, "read"))) return { ok: false, failure: "denied" };
-  let domain: string;
-  try {
-    domain = await (await (await folder.getFileHandle(DOMAIN_FILE)).getFile()).text();
-  } catch (error) {
-    return { ok: false, failure: failureOf(error) };
+  let domain = "";
+  let legacy = false;
+  for (const name of [DOMAIN_FILE, LEGACY_DOMAIN_FILE]) {
+    try {
+      domain = await (await (await folder.getFileHandle(name)).getFile()).text();
+      legacy = name === LEGACY_DOMAIN_FILE;
+      break;
+    } catch (error) {
+      if (failureOf(error) !== "not-found" || name === LEGACY_DOMAIN_FILE) return { ok: false, failure: failureOf(error) };
+    }
   }
   const files: Record<string, string> = {};
-  for (const path of linkedPaths(domain)) {
+  for (const path of linkedPaths(domain, legacy)) {
     try {
       files[path] = await (await (await fileAt(folder, path, false)).getFile()).text();
     } catch (error) {
@@ -122,14 +129,18 @@ export async function writeFolder(
   }
 }
 
-/** Whether the folder already holds a domain file, so saving would replace it. */
+/** Whether the folder already holds a domain file, of either version, so saving
+ *  would replace its model. */
 export async function hasDomainFile(folder: FileSystemDirectoryHandle): Promise<boolean> {
-  try {
-    await folder.getFileHandle(DOMAIN_FILE);
-    return true;
-  } catch {
-    return false;
+  for (const name of [DOMAIN_FILE, LEGACY_DOMAIN_FILE]) {
+    try {
+      await folder.getFileHandle(name);
+      return true;
+    } catch {
+      // try the other version's name
+    }
   }
+  return false;
 }
 
 /** A folder chosen through a directory input (every browser): its name, and its files
@@ -142,10 +153,11 @@ export async function readFolderInput(
   for (const file of chosen) {
     const [top, ...rest] = file.webkitRelativePath.split("/");
     name = top;
-    if (rest.length > 0 && rest.join("/").endsWith(".json")) files[rest.join("/")] = await file.text();
+    if (rest.length > 0 && /\.(json|yaml)$/.test(rest.join("/"))) files[rest.join("/")] = await file.text();
   }
-  const domain = files[DOMAIN_FILE];
+  const domainFile = DOMAIN_FILE in files ? DOMAIN_FILE : LEGACY_DOMAIN_FILE;
+  const domain = files[domainFile];
   if (domain === undefined) return null;
-  delete files[DOMAIN_FILE];
+  delete files[domainFile];
   return { name, domain, files };
 }

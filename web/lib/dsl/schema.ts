@@ -8,7 +8,7 @@ import { ELEMENT_TYPES } from "@/lib/eventstorming/elements";
 import { LEVELS } from "@/lib/eventstorming/levels";
 import { RELATION_TYPES } from "@/lib/eventstorming/relations";
 
-export const DSL_VERSION = "5.3";
+export const DSL_VERSION = "6.0";
 
 export const propertiesSchema = z.object({
   description: z.string().optional(),
@@ -37,6 +37,21 @@ export const propertiesSchema = z.object({
   alternativeSet: z.string().min(1).optional(),
   parameters: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
   rule: z.string().optional(),
+  // An Aggregate's State Machine (decision-00022). A transition only refers to the
+  // model's command, constraint and event ids; the skill's validator checks that it
+  // agrees with the relations. No `from` = the command creates the Aggregate.
+  states: z.array(z.string().min(1)).optional(),
+  transitions: z
+    .array(
+      z.object({
+        from: z.string().min(1).optional(),
+        command: z.string().min(1),
+        guard: z.array(z.string().min(1)).optional(),
+        event: z.string().min(1),
+        to: z.string().min(1),
+      }),
+    )
+    .optional(),
 });
 
 // Required written text - a name, a sentence, a word - has content, not just length.
@@ -143,6 +158,7 @@ export const modelSchema = z.object({
 });
 
 export type NodeProperties = z.infer<typeof propertiesSchema>;
+export type Transition = NonNullable<NodeProperties["transitions"]>[number];
 export type Subdomain = z.infer<typeof subdomainSchema>;
 export type Term = z.infer<typeof termSchema>;
 export type SubdomainType = (typeof SUBDOMAIN_TYPES)[number];

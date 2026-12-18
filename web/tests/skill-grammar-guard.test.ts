@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { TECHNICAL_VERBS } from "@/lib/analysis/health";
+import { GROUPS, ON_TARGET } from "@/lib/dsl/compact";
 import { DSL_VERSION } from "@/lib/dsl/schema";
 import { CONTEXT_RELATION_TYPES } from "@/lib/eventstorming/context-relations";
 import { ELEMENT_TYPES } from "@/lib/eventstorming/elements";
@@ -18,6 +19,8 @@ const GRAMMAR = path.join(__dirname, "../../skills/event-storming/scripts/gramma
 interface Grammar {
   dslVersion: string;
   elements: string[];
+  groups: Record<string, string>;
+  writtenOnTarget: Record<string, string>;
   levels: Record<string, string[]>;
   relations: Array<{ relation: string; sources: string[]; targets: string[] }>;
   contextRelations: string[];
@@ -64,6 +67,11 @@ describe("the authoring skill's grammar.json mirrors the editor (issue-00037)", 
     expect(entry, `no entry for ${rule.relation}`).toBeDefined();
     expect(sorted(types(entry!.sources))).toEqual(sorted(rule.sources));
     expect(sorted(types(entry!.targets))).toEqual(sorted(rule.targets));
+  });
+
+  it("names the same 6.0 node groups and target-side relation keys (decision-00022)", () => {
+    expect(grammar.groups).toEqual(GROUPS);
+    expect(grammar.writtenOnTarget).toEqual(ON_TARGET);
   });
 
   it("lists every Context Relationship type, and no others", () => {

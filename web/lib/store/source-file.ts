@@ -46,7 +46,7 @@ export async function pickFile(): Promise<{
   let handle: FileSystemFileHandle;
   try {
     [handle] = await picker({
-      types: [{ description: "Event Storming model", accept: { "application/json": [".json"] } }],
+      types: [{ description: "Event Storming model", accept: { "application/json": [".json"], "application/yaml": [".yaml", ".yml"] } }],
       multiple: false,
     });
   } catch {

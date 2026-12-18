@@ -2,7 +2,7 @@
 
 import { FilePlus, FolderInput, FolderOpen, Trash2, Upload, X } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
-import { type ImportResult, importJSON } from "@/lib/dsl/serialize";
+import { type ImportResult, importModel } from "@/lib/dsl/serialize";
 import { mergeFiles } from "@/lib/dsl/split";
 import {
   createProject,
@@ -94,7 +94,7 @@ export function ProjectsDialog() {
     const file = e.target.files?.[0];
     e.target.value = ""; // allow re-importing the same file
     if (!file) return;
-    await start(file.name.replace(/\.json$/i, ""), importJSON(await file.text()));
+    await start(file.name.replace(/\.(json|ya?ml)$/i, ""), importModel(await file.text()));
   };
 
   const start = async (projectName: string, result: ImportResult, source?: ProjectSource) => {
@@ -138,7 +138,7 @@ export function ProjectsDialog() {
     if (chosen.length === 0) return;
     const folder = await readFolderInput(chosen);
     if (!folder) {
-      setError("That folder has no domain.json at its top.");
+      setError("That folder has no domain.yaml or domain.json at its top.");
       return;
     }
     await start(folder.name, mergeFiles(folder.domain, folder.files));
@@ -240,7 +240,7 @@ export function ProjectsDialog() {
         <input
           ref={fileRef}
           type="file"
-          accept="application/json,.json"
+          accept="application/json,.json,application/yaml,.yaml,.yml"
           className="hidden"
           onChange={(e) => void importFile(e)}
         />

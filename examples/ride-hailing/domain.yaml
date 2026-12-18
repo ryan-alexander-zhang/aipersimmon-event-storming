@@ -1,0 +1,39 @@
+version: "6.0"
+meta: { name: Ride-Hailing Platform, level: design, createdAt: 2026-07-20T00:00:00Z }
+contexts:
+  - id: ord
+    name: Trip Ordering
+    order: 0
+    subdomain: { name: Trip Ordering, type: core }
+    purpose: Take a rider's request for a ride and hold it until a driver has it or the rider cancels.
+    language:
+      - term: Ride
+        meaning: A rider's request to be driven from pickup to destination, before any driver has it.
+    file: contexts/ord.yaml
+  - id: dsp
+    name: Dispatch & Matching
+    order: 1
+    subdomain: { name: Dispatch & Matching, type: core }
+    purpose: Find a nearby driver who accepts each ride, fast.
+    file: contexts/dsp.yaml
+  - id: trp
+    name: Trip Lifecycle
+    order: 2
+    subdomain: { name: Trip Lifecycle, type: supporting }
+    purpose: Track the drive itself, from the driver arriving at pickup to drop-off.
+    language:
+      - term: Trip
+        meaning: "The drive itself: one driver carrying the rider from pickup to drop-off."
+    file: contexts/trp.yaml
+  - id: bil
+    name: Billing & Payment
+    order: 3
+    subdomain: { name: Billing & Payment, type: generic }
+    purpose: Price each finished trip and collect the fare.
+    file: contexts/bil.yaml
+contextRelationships:
+  - { id: cr-01, source: ord, target: dsp, type: customerSupplier }
+  - { id: cr-02, source: dsp, target: trp, type: customerSupplier }
+  - { id: cr-03, source: trp, target: bil, type: customerSupplier }
+  - { id: cr-04, source: ord, target: trp, type: sharedKernel }
+  - { id: cr-05, source: bil, target: ord, type: publishedLanguage }

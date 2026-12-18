@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Validate an Event Storming DSL file (the version grammar.json names).
 
-Usage: python3 scripts/validate.py <model.json | domain.json>
+Usage: python3 scripts/validate.py <model.yaml | domain.yaml>
 
 A split model (decision-00017) is validated through its domain file: the files its
 contexts link are read relative to it and merged, then the whole model is checked.
+A 6.0 model is YAML (decision-00022) and needs PyYAML. A 5.3 JSON file or folder is
+still checked, with a warning to convert it with migrate.py.
 
 ERROR = the editor rejects it, or the grammar forbids it. Must be fixed.
 WARN  = a model smell. Report it to the user; fix only if they agree.
@@ -12,6 +14,7 @@ Exit code 1 when there is at least one ERROR.
 """
 
 import json
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -44,6 +47,13 @@ RULES = [(r["relation"], _types(r["sources"]), _types(r["targets"]))
          for r in GRAMMAR["relations"]]
 RELATIONS = [r[0] for r in RULES]
 
+# 6.0 (decision-00022): the group a node type is written in, and the two relations
+# written on their target node instead of their source
+GROUPS = GRAMMAR["groups"]
+TYPE_OF = {g: t for t, g in GROUPS.items()}
+ON_TARGET = GRAMMAR["writtenOnTarget"]
+RELATION_OF = {ON_TARGET.get(r, r): r for r in RELATIONS}
+
 CTX_RELS = GRAMMAR["contextRelations"]
 # Last words that name a CRUD or UI step, not a business fact (decision-00018 E2, E5).
 TECHNICAL_VERBS = set(GRAMMAR["technicalVerbs"])
@@ -58,7 +68,9 @@ PROPS = {"description": None, "pivotal": {"domainEvent"},
          "execution": {"policy"}, "parameters": {"policy"}, "rule": {"constraint"},
          # members of one alternative set happen instead of each other; only the two
          # element types that represent something happening can belong to one
-         "alternativeSet": {"domainEvent", "command"}}
+         "alternativeSet": {"domainEvent", "command"},
+         # an aggregate's state machine (decision-00022), checked by check_state_machines
+         "states": {"aggregate"}, "transitions": {"aggregate"}}
 
 ENUMS = {"state": ["open", "resolved"], "kind": ["conflict", "question", "risk"],
          "priority": ["low", "medium", "high"], "execution": ["automatic", "manual"]}
@@ -191,20 +203,78 @@ def check_language(cid, language):
         if word.strip().lower() in seen:
             err(f"context {cid}: term '{term}' avoids '{word}', which is a term of the same context")
 
-DOMAIN_FILE = "domain.json"
+DOMAIN_FILE = "domain.yaml"
+LEGACY_DOMAIN_FILE = "domain.json"
 
 
-def link_problem(file):
-    """Why a context's `file` cannot be followed, or None (mirrors the editor)."""
+def link_problem(file, legacy=False):
+    """Why a context's `file` cannot be followed, or None (mirrors the editor). A 6.0
+    link is a .yaml file; a 5.3 one a .json file."""
+    ext, domain = (".json", LEGACY_DOMAIN_FILE) if legacy else (".yaml", DOMAIN_FILE)
     if file.startswith("/") or "\\" in file or (len(file) > 1 and file[1] == ":" and file[0].isalpha()):
         return "must be a relative path"
     if any(seg in ("..", ".", "") for seg in file.split("/")):
         return "must stay inside the model's folder"
-    if not file.endswith(".json"):
-        return "must be a .json file"
-    if file == DOMAIN_FILE:
+    if not file.endswith(ext):
+        return f"must be a {ext} file"
+    if file == domain:
         return "cannot be the domain file"
     return None
+
+
+def yaml_loader():
+    """PyYAML, reading YAML 1.2 the way the editor does: only true/false are booleans,
+    a date or `on` stays a string, and a key written twice is an error."""
+    try:
+        import yaml
+    except ImportError:
+        sys.exit("reading a 6.0 YAML model needs PyYAML: python3 -m pip install pyyaml")
+    if hasattr(yaml_loader, "cached"):
+        return yaml_loader.cached
+    replaced = {"tag:yaml.org,2002:bool", "tag:yaml.org,2002:int", "tag:yaml.org,2002:float",
+                "tag:yaml.org,2002:timestamp"}
+
+    class Loader(yaml.SafeLoader):
+        yaml_implicit_resolvers = {k: [(tag, rx) for tag, rx in v if tag not in replaced]
+                                   for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+
+    Loader.add_implicit_resolver("tag:yaml.org,2002:bool",
+                                 re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF"))
+    Loader.add_implicit_resolver("tag:yaml.org,2002:int",
+                                 re.compile(r"^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$"),
+                                 list("-+0123456789"))
+    Loader.add_implicit_resolver("tag:yaml.org,2002:float", re.compile(
+        r"^(?:[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"),
+        list("-+.0123456789"))
+
+    def mapping(loader, node):
+        loader.flatten_mapping(node)
+        out = {}
+        for k, v in node.value:
+            key = loader.construct_object(k, deep=True)
+            if key in out:
+                raise yaml.constructor.ConstructorError(None, None, f"duplicate key {key!r}", k.start_mark)
+            out[key] = loader.construct_object(v, deep=True)
+        return out
+
+    Loader.add_constructor("tag:yaml.org,2002:map", mapping)
+    yaml_loader.cached = (yaml, Loader)
+    return yaml_loader.cached
+
+
+def load_text(text, name):
+    """Parse one file by its name: YAML for .yaml/.yml, otherwise JSON. Raises
+    ValueError with a readable message."""
+    if name.endswith((".yaml", ".yml")):
+        yaml, loader = yaml_loader()
+        try:
+            return yaml.load(text, Loader=loader)
+        except yaml.YAMLError as e:
+            raise ValueError(f"{name} is not valid YAML: {str(e).splitlines()[0]}") from e
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{name} is not valid JSON.") from e
 
 
 def read_part(base, cid, f):
@@ -213,21 +283,23 @@ def read_part(base, cid, f):
         if base not in file.parents:
             err(f"{f}: must stay inside the model folder")
             return None
-        with file.open(encoding="utf-8") as source:
-            part = json.load(source)
+        part = load_text(file.read_text(encoding="utf-8"), f)
         if not isinstance(part, dict):
             err(f"{f}: expected an object")
             return None
         return part
     except FileNotFoundError:
         err(f'context {cid}: linked file "{f}" is missing')
-    except (OSError, ValueError):
-        err(f"{f} is not valid JSON.")
+    except ValueError as e:
+        err(str(e))
+    except OSError:
+        err(f"{f} could not be read.")
 
 
 def merge_split(model, base):
-    """Read the files a domain file's contexts link and merge them into one model.
+    """Read the files a 5.3 domain file's contexts link and merge them into one model.
     Returns the merged model, or None after reporting why it cannot be merged."""
+    DOMAIN_FILE = LEGACY_DOMAIN_FILE  # noqa: N806 - this function reads the 5.3 folder
     links, owners = {}, {}
     for c in model.get("contexts", []) if isinstance(model.get("contexts"), list) else []:
         if not isinstance(c, dict):
@@ -240,7 +312,7 @@ def merge_split(model, base):
             if not isinstance(f, str):
                 err(f"context {cid}: {key} must be a path")
                 return None
-            problem = link_problem(f)
+            problem = link_problem(f, legacy=True)
             if problem:
                 err(f'context {cid}: {key} "{f}" {problem}')
                 return None
@@ -251,8 +323,8 @@ def merge_split(model, base):
             if key == "file":
                 links[cid] = f
                 continue
-            if model.get("version") != DSL_VERSION or "language" in c:
-                err(f"context {cid}: use only languageFile in DSL {DSL_VERSION} or inline language")
+            if model.get("version") != "5.3" or "language" in c:
+                err(f"context {cid}: use only languageFile in DSL 5.3 or inline language")
                 return None
             part = read_part(base, cid, f)
             if part is None:
@@ -341,6 +413,202 @@ def merge_split(model, base):
             edges.append(e)
     ORIGIN.update(seen)
     return {**model, "nodes": nodes, "edges": edges}
+
+
+def expand(groups, place, context=None):
+    """The nodes and edges of one 6.0 file's node groups (decision-00022). `place` is
+    the file for messages (None for a single file); `context` is set for a context
+    file, whose nodes belong to it and may not say so. Mirrors the editor's
+    fromGroups."""
+    at = f"{place}: " if place else ""
+    nodes, edges, seen = [], [], set()
+    for group, members in groups.items():
+        t = TYPE_OF.get(group)
+        if t is None:
+            err(f"{at}unknown key '{group}' - node groups are {', '.join(GROUPS.values())}")
+            continue
+        if not isinstance(members, dict):
+            err(f"{at}{group} must map ids to nodes")
+            continue
+        for nid, value in members.items():
+            nid = str(nid)
+            if nid in seen:
+                err(f"node {nid}: appears in two groups")
+                continue
+            seen.add(nid)
+            if not isinstance(value, dict):
+                err(f"node {nid}: must be a map with a label")
+                continue
+            node = {"id": nid, "type": t, "properties": {}}
+            if context is not None:
+                node["context"] = context
+                if "context" in value:
+                    err(f"node {nid}: carries context - the file is its context")
+            for k, v in value.items():
+                if k in ("label", "order") or (k == "context" and context is None):
+                    node[k] = v
+                elif k in ON_TARGET:
+                    err(f"node {nid}: {k} is written on its target, as {ON_TARGET[k]}")
+                elif k in RELATION_OF:
+                    rel = RELATION_OF[k]
+                    on_target = rel in ON_TARGET
+                    _, sources, targets = next(r for r in RULES if r[0] == rel)
+                    if t not in (targets if on_target else sources):
+                        err(f"node {nid}: {k} is not written on a {t}")
+                    elif not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+                        err(f"node {nid}: {k} must be a list of ids")
+                    elif len(set(v)) != len(v):
+                        err(f"node {nid}: {k} lists an id twice")
+                    else:
+                        for other in v:
+                            s, tg = (other, nid) if on_target else (nid, other)
+                            eid = f"{s}:{rel}:{tg}"
+                            edges.append({"id": eid, "source": s, "target": tg, "relation": rel})
+                            if place:
+                                ORIGIN[eid] = place
+                elif k == "parameters":
+                    if isinstance(v, dict):
+                        v = [{"name": str(name), "value": val} for name, val in v.items()]
+                    else:
+                        err(f"node {nid}: parameters must map names to values")
+                        continue
+                    node["properties"][k] = v
+                else:
+                    node["properties"][k] = v
+            nodes.append(node)
+    return nodes, edges
+
+
+def merge_v6(model, base):
+    """Expand a 6.0 domain file and the files its contexts link into one model. A
+    relation sits on the node that owns it, in that node's file, and may name ids in
+    any file (decision-00022). Returns the merged model, or None after reporting why
+    it cannot be merged."""
+    header = ("version", "meta", "contexts", "contextRelationships")
+    groups = {k: v for k, v in model.items() if k not in header}
+    links, owners = {}, {}
+    contexts = model.get("contexts") if isinstance(model.get("contexts"), list) else []
+    for c in contexts:
+        if not isinstance(c, dict):
+            continue
+        cid = str(c.get("id"))
+        for key in ("file", "languageFile"):
+            if key not in c:
+                continue
+            f = c[key]
+            if not isinstance(f, str):
+                err(f"context {cid}: {key} must be a path")
+                return None
+            problem = link_problem(f)
+            if problem:
+                err(f'context {cid}: {key} "{f}" {problem}')
+                return None
+            if f in owners:
+                err(f'contexts {owners[f]} and {cid} both link "{f}" - one file each')
+                return None
+            owners[f] = cid
+            if key == "file":
+                links[cid] = f
+                continue
+            if "language" in c:
+                err(f"context {cid}: choose language or languageFile")
+                return None
+            part = read_part(base, cid, f)
+            if part is None:
+                return None
+            if part.get("context") != cid or not isinstance(part.get("language"), list) or len(part) != 2:
+                err(f'{f}: expected context "{cid}" and its language list')
+                return None
+            c["language"] = part["language"]
+
+    place = DOMAIN_FILE if links else None
+    seen = {}
+
+    def claim(i, where_):
+        first = seen.get(str(i))
+        if first:
+            err(f"id {i} is used in both {first} and {where_}")
+            return False
+        seen[str(i)] = where_
+        return True
+
+    for c in contexts:
+        if isinstance(c, dict) and not claim(c.get("id"), DOMAIN_FILE):
+            return None
+    nodes, edges = expand(groups, place)
+    for n in nodes:
+        if n.get("context") in links:
+            err(f"{DOMAIN_FILE}: node {n['id']} names context {n['context']}, "
+                f"whose elements live in {links[n['context']]}")
+            return None
+        if not claim(n["id"], DOMAIN_FILE):
+            return None
+    for cid, f in links.items():
+        part = read_part(base, cid, f)
+        if part is None:
+            return None
+        if part.get("context") != cid:
+            err(f'{f}: says context "{part.get("context")}", but context {cid} links it')
+            return None
+        if "language" in part or "languageFile" in part:
+            err(f"{f}: declare language or languageFile on the context in {DOMAIN_FILE}")
+            return None
+        ns, es = expand({k: v for k, v in part.items() if k != "context"}, f, cid)
+        for n in ns:
+            if not claim(n["id"], f):
+                return None
+        nodes += ns
+        edges += es
+    if links:
+        ORIGIN.update({k: v for k, v in seen.items()})
+    return {**{k: model[k] for k in header if k in model}, "nodes": nodes, "edges": edges}
+
+
+def check_state_machines(nodes, edges):
+    """An aggregate's states and transitions only refer to the model, so they must
+    agree with its relations (decision-00022)."""
+    rel = set(edges)
+    for aid, n in nodes.items():
+        props = n.get("properties") if isinstance(n.get("properties"), dict) else {}
+        if n["type"] != "aggregate" or ("states" not in props and "transitions" not in props):
+            continue
+        states = props.get("states")
+        if not isinstance(states, list) or not all(isinstance(x, str) and x.strip() for x in states):
+            err(f"node {aid}: states must be a list of state names")
+            continue
+        if len(set(states)) != len(states):
+            err(f"node {aid}: a state is listed twice")
+        transitions = props.get("transitions", [])
+        if not isinstance(transitions, list):
+            err(f"node {aid}: transitions must be a list")
+            continue
+        for i, tr in enumerate(transitions, 1):
+            at = f"node {aid}: transition {i}"
+            if not isinstance(tr, dict) or not {"command", "event", "to"} <= set(tr) \
+                    or not set(tr) <= {"from", "command", "guard", "event", "to"}:
+                err(f"{at} must be {{ from, command, guard, event, to }} with command, event and to")
+                continue
+            for end in ("from", "to"):
+                if end in tr and tr[end] not in states:
+                    err(f"{at}: {end} '{tr[end]}' is not one of its states")
+            c, e = tr["command"], tr["event"]
+            if nodes.get(c, {}).get("type") != "command":
+                err(f"{at}: '{c}' is not a command")
+            elif (c, aid, "handledBy") not in rel:
+                err(f"{at}: {c} is not handled by {aid}")
+            if nodes.get(e, {}).get("type") != "domainEvent":
+                err(f"{at}: '{e}' is not a domainEvent")
+            elif (aid, e, "emits") not in rel and (c, e, "produces") not in rel:
+                err(f"{at}: {e} is neither emitted by {aid} nor produced by {c}")
+            guard = tr.get("guard", [])
+            if not isinstance(guard, list):
+                err(f"{at}: guard must be a list of constraint ids")
+                continue
+            for g in guard:
+                if nodes.get(g, {}).get("type") != "constraint":
+                    err(f"{at}: guard '{g}' is not a constraint")
+                elif (c, g, "constrainedBy") not in rel:
+                    err(f"{at}: {c} is not constrained by {g}")
 
 
 # How a seam integrates and which side depends on which (decision-00019): an event
@@ -492,7 +760,8 @@ def check_properties(nid, t, props):
             for p in v:
                 if not isinstance(p, dict) or not isinstance(p.get("name"), str) \
                         or not isinstance(p.get("value"), str):
-                    err(f"node {nid}: each parameter must be {{\"name\": \"...\", \"value\": \"...\"}} with string values")
+                    err(f"node {nid}: parameter {p.get('name') if isinstance(p, dict) else p!r} "
+                        "must have a string value - quote numbers")
 
 
 def check_edges(model, nodes):
@@ -657,25 +926,41 @@ def where(message):
     return ""
 
 
-def main():
-    if len(sys.argv) != 2:
-        print("usage: python3 validate.py <model.json>")
-        return 2
-    path = sys.argv[1]
+def load_model(path):
+    """The domain file or single file at `path`, parsed; None after printing why not."""
     try:
         with open(path, encoding="utf-8") as f:
-            model = json.load(f)
+            model = load_text(f.read(), Path(path).name)
     except FileNotFoundError:
         print(f"ERROR file not found: {path}")
-        return 1
-    except json.JSONDecodeError as e:
-        print(f"ERROR not valid JSON: line {e.lineno} column {e.colno}: {e.msg}")
-        return 1
+        return None
+    except ValueError as e:
+        cause = e.__cause__
+        if isinstance(cause, json.JSONDecodeError):
+            print(f"ERROR not valid JSON: line {cause.lineno} column {cause.colno}: {cause.msg}")
+        else:
+            print(f"ERROR {e}")
+        return None
     if not isinstance(model, dict):
-        print("ERROR the model must be a JSON object")
-        return 1
+        print("ERROR the model must be a map at the top")
+        return None
+    return model
 
-    if model.get("version") not in ("5.2", DSL_VERSION):
+
+def main():
+    if len(sys.argv) != 2:
+        print("usage: python3 validate.py <model.yaml | domain.yaml>")
+        return 2
+    path = sys.argv[1]
+    model = load_model(path)
+    if model is None:
+        return 1
+    legacy = not path.endswith((".yaml", ".yml"))
+    if legacy:
+        if model.get("version") not in ("5.2", "5.3"):
+            err(f"version must be the string \"5.3\" in JSON, found {model.get('version')!r}")
+        warn(f"DSL {model.get('version')} is superseded by {DSL_VERSION} - convert it with migrate.py")
+    elif model.get("version") != DSL_VERSION:
         err(f"version must be the string \"{DSL_VERSION}\", found {model.get('version')!r}")
     meta = model.get("meta")
     if not isinstance(meta, dict):
@@ -690,7 +975,7 @@ def main():
         err(f"meta.level '{level}' - use big-picture|process|design")
     MODEL_LEVEL[0] = level
 
-    merged = merge_split(model, Path(path).resolve().parent)
+    merged = (merge_split if legacy else merge_v6)(model, Path(path).resolve().parent)
     if merged is None:
         for m in errors:
             print(f"ERROR {m}")
@@ -707,6 +992,7 @@ def main():
     check_context_relationships(model, ctx_ids)
     nodes = check_nodes(model, ctx_ids)
     edges = check_edges(model, nodes)
+    check_state_machines(nodes, edges)
     check_health(nodes, edges, ctx_ids)
     check_seams(model, nodes, edges)
 

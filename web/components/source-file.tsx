@@ -2,7 +2,7 @@
 
 import { FolderInput, RefreshCw, Upload } from "lucide-react";
 import { type ChangeEvent, useRef, useState } from "react";
-import { fromModel, type ImportResult, importJSON } from "@/lib/dsl/serialize";
+import { fromModel, type ImportResult, importModel } from "@/lib/dsl/serialize";
 import { mergeFiles } from "@/lib/dsl/split";
 import { type ProjectSource, saveProject } from "@/lib/store/projects";
 import {
@@ -87,7 +87,7 @@ export function SourceFileControls() {
     }
     const picked = await pickFile();
     if (!picked) return;
-    apply(importJSON(picked.text), { handle: picked.handle, name: picked.name });
+    apply(importModel(picked.text), { handle: picked.handle, name: picked.name });
   };
 
   // A split model's folder goes into this Project the way a file does - same
@@ -115,7 +115,7 @@ export function SourceFileControls() {
     if (chosen.length === 0) return;
     const folder = await readFolderInput(chosen);
     if (!folder) {
-      setError("That folder has no domain.json at its top.");
+      setError("That folder has no domain.yaml or domain.json at its top.");
       return;
     }
     apply(mergeFiles(folder.domain, folder.files));
@@ -127,7 +127,7 @@ export function SourceFileControls() {
     if (!file) return;
     // No handle to keep here: this browser cannot re-read the file later, so the
     // Project stays source-less and "Reload from file…" keeps re-picking.
-    apply(importJSON(await file.text()));
+    apply(importModel(await file.text()));
   };
 
   const refresh = async () => {
@@ -148,7 +148,7 @@ export function SourceFileControls() {
       setError(READ_FAILURE_MESSAGE[result.failure]);
       return;
     }
-    apply(importJSON(result.text), { handle: source.handle, name: source.name });
+    apply(importModel(result.text), { handle: source.handle, name: source.name });
   };
 
   const hasWork = nodes.length + edges.length + contexts.length > 0;
@@ -198,7 +198,7 @@ export function SourceFileControls() {
       <input
         ref={fileRef}
         type="file"
-        accept="application/json,.json"
+        accept="application/json,.json,application/yaml,.yaml,.yml"
         className="hidden"
         onChange={(e) => void onInputFile(e)}
       />

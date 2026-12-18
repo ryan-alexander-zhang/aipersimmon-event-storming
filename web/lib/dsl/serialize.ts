@@ -5,6 +5,7 @@
 
 import type { Level } from "@/lib/eventstorming/levels";
 import type { ESEdge, ESNode } from "@/lib/store/types";
+import { CompactError, fromGroups, readYaml, toGroups, writeYaml } from "./compact";
 import { migrateToLatest } from "./migrate";
 import {
   type Context,
@@ -55,6 +56,8 @@ export function toModel(
           : {}),
         ...(n.data.parameters !== undefined ? { parameters: n.data.parameters } : {}),
         ...(n.data.rule !== undefined ? { rule: n.data.rule } : {}),
+        ...(n.data.states !== undefined ? { states: n.data.states } : {}),
+        ...(n.data.transitions !== undefined ? { transitions: n.data.transitions } : {}),
       },
     })),
     edges: edges.map((e) => ({
@@ -104,6 +107,8 @@ export function fromModel(model: Model): {
           : {}),
         ...(n.properties.parameters !== undefined ? { parameters: n.properties.parameters } : {}),
         ...(n.properties.rule !== undefined ? { rule: n.properties.rule } : {}),
+        ...(n.properties.states !== undefined ? { states: n.properties.states } : {}),
+        ...(n.properties.transitions !== undefined ? { transitions: n.properties.transitions } : {}),
       },
     })),
     edges: model.edges.map((e) => ({
@@ -129,7 +134,45 @@ export function exportJSON(
   return JSON.stringify(toModel(nodes, edges, inline, meta, contextRelationships), null, 2);
 }
 
+/** The whole model as one 6.0 YAML file (decision-00022). */
+export function exportYAML(
+  nodes: ESNode[],
+  edges: ESEdge[],
+  contexts: Context[],
+  meta: ModelMeta,
+  contextRelationships: ContextRelationship[] = [],
+): string {
+  const { nodes: ns, edges: es, ...head } = JSON.parse(
+    exportJSON(nodes, edges, contexts, meta, contextRelationships),
+  ) as Model;
+  return writeYaml({ ...head, ...toGroups(ns, es, true) });
+}
+
 export type ImportResult = { ok: true; model: Model } | { ok: false; error: string };
+
+/** Read a model file: 6.0 YAML, or JSON of any older version. */
+export function importModel(text: string, name = "The file"): ImportResult {
+  let json = true;
+  try {
+    JSON.parse(text);
+  } catch {
+    json = false; // a 6.0 file
+  }
+  if (json) return importJSON(text);
+  try {
+    const doc = readYaml(text, name);
+    if (typeof doc !== "object" || doc === null || Array.isArray(doc) || (doc as Raw).version !== DSL_VERSION) {
+      return { ok: false, error: `${name} is neither JSON nor a DSL ${DSL_VERSION} YAML model.` };
+    }
+    const { version, meta, contexts, contextRelationships, ...groups } = doc as Raw;
+    return importRaw({ version, meta, contexts, contextRelationships, ...fromGroups(groups, name) });
+  } catch (e) {
+    if (e instanceof CompactError) return { ok: false, error: e.message };
+    throw e;
+  }
+}
+
+type Raw = Record<string, unknown>;
 
 /** Migrate + validate untrusted JSON into a Model, or return a readable error. */
 export function importJSON(json: string): ImportResult {
@@ -139,6 +182,10 @@ export function importJSON(json: string): ImportResult {
   } catch {
     return { ok: false, error: "The file is not valid JSON." };
   }
+  return importRaw(raw);
+}
+
+function importRaw(raw: unknown): ImportResult {
   // A domain file whose contexts link files is one part of a split model, not a
   // whole one: on its own it would open without any of its contexts' elements
   // (issue-00042). Only mergeFiles follows links, so a single file must refuse.

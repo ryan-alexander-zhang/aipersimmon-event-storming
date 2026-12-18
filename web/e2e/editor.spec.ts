@@ -1,8 +1,18 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { parse } from "yaml";
+import { importModel } from "../lib/dsl/serialize";
 
 const fixture = (name: string) => path.join(__dirname, "fixtures", name);
+
+// Export writes one 6.0 YAML file (decision-00022); read it back the way the editor
+// does, into the in-memory model shape the assertions below are written against.
+const readExport = (file: string) => {
+  const r = importModel(readFileSync(file, "utf8"));
+  if (!r.ok) throw new Error(r.error);
+  return r.model;
+};
 
 // Tier-A dimming repaints a muted copy of the element's own colours — it is never
 // expressed as opacity, which turned every dimmed element into its own transparency
@@ -98,9 +108,11 @@ const slice = (page: Page, name: string) => page.getByRole("button", { name, exa
 const nodes = (page: Page, type: string) => page.locator(`.react-flow__node-${type}`);
 const edges = (page: Page) => page.locator(".react-flow__edge");
 
-const normalize = (m: { nodes: { id: string }[]; edges: { id: string }[]; contexts: { id: string }[] }) => ({
+// 6.0 stores no edge ids, so an edge is compared by its ends and relation.
+type Ends = { source: string; target: string; relation: string };
+const normalize = (m: { nodes: { id: string }[]; edges: Ends[]; contexts: { id: string }[] }) => ({
   nodes: [...m.nodes].sort((a, b) => a.id.localeCompare(b.id)),
-  edges: [...m.edges].sort((a, b) => a.id.localeCompare(b.id)),
+  edges: m.edges.map((e) => `${e.source} ${e.relation} ${e.target}`).sort(),
   contexts: [...m.contexts].sort((a, b) => a.id.localeCompare(b.id)),
 });
 
@@ -341,7 +353,7 @@ test("import then export round-trips the model incl. level [us-00004-AC-3.1, us-
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Export" }).click(),
   ]);
-  const exported = JSON.parse(readFileSync(await download.path(), "utf8"));
+  const exported = readExport(await download.path());
   const original = JSON.parse(readFileSync(fixture("model.json"), "utf8"));
   expect(normalize(exported)).toEqual(normalize(original));
   expect(exported.meta.level).toBe("process");
@@ -707,19 +719,19 @@ test("policy and constraint carry structured rule fields, persisted across expor
       page.getByRole("button", { name: "Export" }).click(),
     ]);
     const file = await download.path();
-    return { file, json: JSON.parse(readFileSync(file, "utf8")) };
+    return { file, json: readExport(file) };
   };
 
   // export → both nodes' rule fields are persisted
   const first = await exportModel();
   const policy = first.json.nodes.find((n: { type: string }) => n.type === "policy");
   const constraint = first.json.nodes.find((n: { type: string }) => n.type === "constraint");
-  expect(policy.properties).toMatchObject({
+  expect(policy?.properties).toMatchObject({
     condition: "retry count < 3",
     execution: "manual",
     parameters: [{ name: "retry", value: "3" }],
   });
-  expect(constraint.properties).toMatchObject({
+  expect(constraint?.properties).toMatchObject({
     description: "credit limit check",
     rule: "order.total <= account.creditLimit",
   });
@@ -1038,7 +1050,7 @@ test("the discovery wall survives a reload and stays out of the exported DSL [us
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Export" }).click(),
   ]);
-  const exported = JSON.parse(readFileSync(await download.path(), "utf8"));
+  const exported = readExport(await download.path());
   expect(exported.nodes).toHaveLength(0);
 
   // reload restores the wall on re-entry (us-00016-AC-6.1)
@@ -1103,7 +1115,7 @@ test("search and filter never change the exported model [us-00018-AC-5.1, spec-0
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Export" }).click(),
     ]);
-    return JSON.parse(readFileSync(await download.path(), "utf8"));
+    return readExport(await download.path());
   };
   const before = await exportNow();
 
@@ -1138,8 +1150,8 @@ test("types and names the subdomain a Bounded Context realises; export carries i
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Export" }).click(),
   ]);
-  const exported = JSON.parse(readFileSync(await download.path(), "utf8"));
-  expect(exported.version).toBe("5.3");
+  const exported = readExport(await download.path());
+  expect(exported.version).toBe("6.0");
   // the subdomain is named after its context by default (decision-00016)
   expect(exported.contexts[0].subdomain).toEqual({ name: exported.contexts[0].name, type: "core" });
 
@@ -1152,7 +1164,7 @@ test("types and names the subdomain a Bounded Context realises; export carries i
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Export" }).click(),
   ]);
-  const named = JSON.parse(readFileSync(await renamed.path(), "utf8"));
+  const named = readExport(await renamed.path());
   expect(named.contexts[0].subdomain).toEqual({ name: "Sales", type: "core" });
 
   // re-selecting the same subdomain clears it (us-00019-AC-2.1)
@@ -1191,7 +1203,7 @@ test("sets a context's own level from its menu, and clears it [plan-00026-AC-10]
   const exportNow = async () => {
     await openFileMenu(page);
     const [d] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export" }).click()]);
-    return JSON.parse(readFileSync(await d.path(), "utf8"));
+    return readExport(await d.path());
   };
 
   await page.getByRole("button", { name: "Context options" }).click();
@@ -1248,7 +1260,7 @@ test("Context Map renders contexts + a typed relationship; edits and deletes it;
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Export" }).click(),
     ]);
-    return JSON.parse(readFileSync(await d.path(), "utf8"));
+    return readExport(await d.path());
   };
   const before = await exportNow();
 
@@ -1306,7 +1318,7 @@ test("captures a named snapshot, keeps it out of the export, and restores it [us
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Export" }).click(),
   ]);
-  const exported = JSON.parse(readFileSync(await download.path(), "utf8"));
+  const exported = parse(readFileSync(await download.path(), "utf8"));
   expect(exported.snapshots).toBeUndefined();
 
   // diverge the model, then restore the snapshot (us-00021-AC-5.1)
@@ -1330,7 +1342,7 @@ test("compare shows a unified diff — added, removed, summary, read-only, uncha
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Export" }).click(),
     ]);
-    return JSON.parse(readFileSync(await d.path(), "utf8"));
+    return readExport(await d.path());
   };
 
   await openBoard(page);
@@ -2421,8 +2433,8 @@ test("the Project names the export and its file [spec-00012-XAC-3.1]", async ({ 
       await page.getByRole("button", { name: "Export" }).click();
     })(),
   ]);
-  expect(download.suggestedFilename()).toBe("Ordering.json");
-  const exported = JSON.parse(readFileSync(await download.path(), "utf8"));
+  expect(download.suggestedFilename()).toBe("Ordering.yaml");
+  const exported = readExport(await download.path());
   expect(exported.meta.name).toBe("Ordering");
 });
 
@@ -2570,7 +2582,7 @@ test("imports a split model's folder as one board [plan-00024-AC-8, decision-000
 test("a folder without a domain file is refused with a reason [decision-00017]", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("folder-input").setInputFiles(path.join(__dirname, "../../examples/ride-hailing/contexts"));
-  await expect(page.getByText("That folder has no domain.json at its top.")).toBeVisible();
+  await expect(page.getByText("That folder has no domain.yaml or domain.json at its top.")).toBeVisible();
 });
 
 test("Save to folder is offered only where a folder can be written [plan-00024-AC-9]", async ({ page }) => {
@@ -2628,12 +2640,13 @@ const folderOnDisk = (page: Page) =>
   page.evaluate(() => (window as unknown as { __folder: { files: Record<string, string> } }).__folder.files);
 
 const RIDE = path.join(__dirname, "../../examples/ride-hailing");
-const rideFiles = (): Record<string, string> => ({
-  "domain.json": readFileSync(path.join(RIDE, "domain.json"), "utf8"),
+const folderFiles = (dir: string, ext: string): Record<string, string> => ({
+  [`domain.${ext}`]: readFileSync(path.join(dir, `domain.${ext}`), "utf8"),
   ...Object.fromEntries(
-    ["ord", "dsp", "trp", "bil"].map((c) => [`contexts/${c}.json`, readFileSync(path.join(RIDE, `contexts/${c}.json`), "utf8")]),
+    ["ord", "dsp", "trp", "bil"].map((c) => [`contexts/${c}.${ext}`, readFileSync(path.join(dir, `contexts/${c}.${ext}`), "utf8")]),
   ),
 });
+const rideFiles = () => folderFiles(RIDE, "yaml");
 
 test("a folder Project re-reads its folder on Refresh [plan-00024-AC-10]", async ({ page }) => {
   await withStubbedFolder(page, rideFiles());
@@ -2645,7 +2658,7 @@ test("a folder Project re-reads its folder on Refresh [plan-00024-AC-10]", async
   // the folder changes on disk: one Domain Event renamed in a context file
   await page.evaluate(() => {
     const files = (window as unknown as { __folder: { files: Record<string, string> } }).__folder.files;
-    files["contexts/ord.json"] = files["contexts/ord.json"].replace('"Ride Requested"', '"Ride Booked"');
+    files["contexts/ord.yaml"] = files["contexts/ord.yaml"].replace("label: Ride Requested", "label: Ride Booked");
   });
   await page.getByRole("button", { name: "Refresh" }).click();
   await expect(nodes(page, "domainEvent").filter({ hasText: "Ride Booked" })).toHaveCount(1);
@@ -2663,15 +2676,41 @@ test("Save to folder writes a domain file and one file per context [plan-00024-A
   await expect.poll(async () => Object.keys(await folderOnDisk(page)).length).toBe(3);
   const files = await folderOnDisk(page);
   expect(files["notes.md"]).toBe("keep"); // nothing already there is touched
-  const domain = JSON.parse(files["domain.json"]);
+  const domain = parse(files["domain.yaml"]);
+  expect(domain.version).toBe("6.0");
   const ctx = domain.contexts[0];
-  expect(ctx.file).toBe(`contexts/${ctx.id}.json`);
-  expect(domain.nodes).toEqual([]);
-  const contextFile = JSON.parse(files[ctx.file]);
+  expect(ctx.file).toBe(`contexts/${ctx.id}.yaml`);
+  expect(domain.events).toBeUndefined(); // the event lives in its context's file
+  const contextFile = parse(files[ctx.file]);
   expect(contextFile.context).toBe(ctx.id);
-  expect(contextFile.nodes.map((n: { type: string }) => n.type)).toEqual(["domainEvent"]);
-  expect(contextFile.nodes[0]).not.toHaveProperty("context");
+  const events = Object.values(contextFile.events) as Record<string, unknown>[];
+  expect(events).toHaveLength(1);
+  expect(events[0]).not.toHaveProperty("context");
   await expect(page.getByTitle("ride-hailing")).toBeVisible(); // the folder became the source
+});
+
+test("a 5.3 folder still opens, and saving it writes 6.0 beside it [plan-00028-AC-6, AC-10]", async ({ page }) => {
+  const legacy = folderFiles(fixture("ride-hailing-5.3"), "json");
+  await withStubbedFolder(page, legacy);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Import a model folder…" }).click();
+  await expect(nodes(page, "domainEvent")).toHaveCount(13);
+  await openFileMenu(page);
+  await page.getByRole("button", { name: "Save to folder…" }).click();
+  // 5 JSON files kept, plus domain.yaml, 4 context files and the 2 contexts' language files
+  await expect.poll(async () => Object.keys(await folderOnDisk(page)).length).toBe(12);
+  const files = await folderOnDisk(page);
+  expect(parse(files["language/ord.yaml"]).context).toBe("ord");
+  for (const [rel, text] of Object.entries(legacy)) expect(files[rel]).toBe(text); // never deleted, never rewritten
+  expect(parse(files["domain.yaml"]).contexts.map((c: { file: string }) => c.file)).toEqual([
+    "contexts/ord.yaml",
+    "contexts/dsp.yaml",
+    "contexts/trp.yaml",
+    "contexts/bil.yaml",
+  ]);
+  // from now on the folder opens from domain.yaml
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(nodes(page, "domainEvent")).toHaveCount(13);
 });
 
 // A folder imports like a file (decision-00021): into the current Project from the
@@ -2708,7 +2747,7 @@ test("a folder imported from the toolbar on Chromium becomes the Project's sourc
 test("a folder without a domain file is refused from the toolbar too [decision-00021]", async ({ page }) => {
   await openBoard(page);
   await page.getByTestId("toolbar-folder-input").setInputFiles(path.join(RIDE, "contexts"));
-  await expect(page.getByTestId("import-error")).toHaveText("That folder has no domain.json at its top.");
+  await expect(page.getByTestId("import-error")).toHaveText("That folder has no domain.yaml or domain.json at its top.");
 });
 
 test("a new Project from an imported folder or file is named after its model [decision-00021]", async ({ page }) => {
@@ -2719,7 +2758,7 @@ test("a new Project from an imported folder or file is named after its model [de
   await openProjects(page);
   await page
     .getByTestId("projects-dialog")
-    .locator('input[accept="application/json,.json"]')
+    .locator('input[accept="application/json,.json,application/yaml,.yaml,.yml"]')
     .setInputFiles(path.join(__dirname, "../../examples/cargo-shipping-event-storming.json"));
   await expect(page.getByTitle("Cargo Shipping")).toBeVisible(); // not the file name
 });
