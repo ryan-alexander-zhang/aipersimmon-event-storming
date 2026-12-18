@@ -92,6 +92,7 @@ function SnapshotSurface({
       elementsSelectable={false}
       deleteKeyCode={null}
       minZoom={0.2}
+      panOnScroll
       fitView
       fitViewOptions={{ padding: 0.2 }}
     >

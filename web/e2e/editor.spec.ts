@@ -1967,10 +1967,13 @@ test("a wheel zoom does not re-render the board on every tick [issue-00028]", as
   await page.mouse.move(700, 700);
 
   const cost = await eventCost(page, async () => {
+    // a plain wheel pans; Ctrl + wheel is the zoom (a trackpad pinch sends the same)
+    await page.keyboard.down("Control");
     for (let i = 0; i < 20; i++) {
       await page.mouse.wheel(0, -25);
       await page.waitForTimeout(30);
     }
+    await page.keyboard.up("Control");
     // A yardstick from the same trace on the same machine: mousedown does no board work,
     // so it measures this machine's fixed per-event overhead (issue-00038).
     for (let i = 0; i < 6; i++) {
@@ -2353,10 +2356,12 @@ test("a zoom gesture inside one semantic band does not stall a frame [issue-0001
 
   await page.mouse.move(700, 480);
   await page.evaluate("window.__frameStart()");
+  await page.keyboard.down("Control"); // a plain wheel pans; Ctrl + wheel zooms
   for (let i = 0; i < 6; i++) {
     await page.mouse.wheel(0, -60); // small ticks: stay inside the current band
     await page.waitForTimeout(60);
   }
+  await page.keyboard.up("Control");
   const frames = (await page.evaluate("window.__frameStop()")) as {
     count: number;
     second: number;
@@ -2369,6 +2374,28 @@ test("a zoom gesture inside one semantic band does not stall a frame [issue-0001
   // holds there even under load, where the worst frame alone can hit 68ms from one
   // scheduling stall. So the guard reads the second worst, at 50ms (issue-00020).
   expect(frames.second).toBeLessThan(50);
+});
+
+test("two fingers on a trackpad, or a mouse wheel, pan the board; Ctrl + wheel zooms", async ({ page }) => {
+  await openBoard(page);
+  await page.setInputFiles("input[type=file]", fixture("model.json"));
+  await expect(nodes(page, "domainEvent")).toHaveCount(2);
+  await page.waitForTimeout(400); // let the import fit settle
+  const viewport = () =>
+    page.locator(".react-flow__viewport").evaluate((el) => new DOMMatrix(getComputedStyle(el).transform));
+  await page.mouse.move(600, 400);
+
+  const start = await viewport();
+  await page.mouse.wheel(40, 60); // what a two-finger swipe sends
+  await expect.poll(async () => (await viewport()).f).not.toBe(start.f);
+  const panned = await viewport();
+  expect(panned.e).not.toBe(start.e); // horizontal too
+  expect(panned.a).toBe(start.a); // same zoom
+
+  await page.keyboard.down("Control"); // a pinch arrives as Ctrl + wheel
+  await page.mouse.wheel(0, 100); // zoom out: a small board may already sit at the zoom ceiling
+  await page.keyboard.up("Control");
+  await expect.poll(async () => (await viewport()).a).toBeLessThan(panned.a);
 });
 
 // spec-00012 / us-00031: a Project's source file, and refreshing from it.

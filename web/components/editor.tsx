@@ -879,6 +879,9 @@ function Canvas() {
             onConnect={onConnect}
             isValidConnection={isValidConnection}
             minZoom={0.2}
+            // Two fingers on a trackpad pan, a pinch zooms; a mouse wheel pans too, and
+            // Ctrl/Cmd + wheel zooms.
+            panOnScroll
             onNodeDragStart={onNodeDragStart}
             onNodeDrag={onNodeDrag}
             onNodeDragStop={onNodeDragStop}
